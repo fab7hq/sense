@@ -55,3 +55,10 @@ def test_an_ask_reads_its_three_heads_and_derives_its_result():
     answer = ask_answer(heads, {"ask_task": task, "ask_effects": effects, "ask_route": route})
     assert answer["ask_task"] == ["implement"] and answer["ask_effects"] == ["read", "write"]
     assert answer["ask_route"] == "direct" and answer["ask_result"] == "workspace_change"
+
+
+def test_the_golden_logits_are_made_on_the_onnx_runtime_weft_links():
+    """Golden logits hold to 1e-4 only within one ONNX Runtime; Weft's `ort` links 1.31 too."""
+    import onnxruntime
+
+    assert onnxruntime.__version__.startswith("1.31."), onnxruntime.__version__

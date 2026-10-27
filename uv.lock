@@ -156,7 +156,7 @@ dev = [
 requires-dist = [
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "onnx", specifier = ">=1.16.0" },
-    { name = "onnxruntime", specifier = ">=1.19.0" },
+    { name = "onnxruntime", specifier = "==1.31.*" },
     { name = "protobuf", specifier = ">=7.36.2" },
     { name = "pyarrow", specifier = ">=26.0.0" },
     { name = "safetensors", specifier = ">=0.4.0" },
