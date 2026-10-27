@@ -1,0 +1,68 @@
+"""Tests for decision/train/normalize.py's text for the decision model: nothing its tokenizer cannot read."""
+import json
+from pathlib import Path
+
+from tokenizers import Tokenizer
+
+from decision.train.normalize import decision_entry_text, decision_screen_text, decision_text
+
+ROOT = Path(__file__).resolve().parent.parent
+TOKENIZER = Tokenizer.from_file(str(ROOT / "checkpoints" / "ask_tokenizer.json"))
+UNK = TOKENIZER.token_to_id("[UNK]")
+
+
+def test_glyphs_the_tokenizer_loses_become_words_it_reads():
+    assert decision_text("✢ Thinking… ⏸ plan mode") == "* Thinking... [pause] plan mode"
+    assert decision_text("⎿  Done ╭──╮ ℹ ☒ ⇣ 5µs ⌫  main") == "└  Done +──+ [info] [x] [down] 5us [backspace] [branch] main"
+    assert decision_text("a b ╺╸ ╌╌") == "a b -- --"
+
+
+def test_a_line_break_becomes_a_word():
+    assert decision_text("line one\nline two") == "line one ↵ line two"
+
+
+def test_every_screen_and_transcript_entry_reads_without_unknown_tokens():
+    read = lambda name: [json.loads(l) for l in (ROOT / "dataset" / name).read_text().splitlines() if l.strip()]
+    screens = [decision_screen_text(r["frame"]) for r in read("labeled_surface.jsonl")]
+    entries = [decision_entry_text(r["harness"], r["entry_type"], r["entry_snippet"]) for r in read("labeled_conversation.jsonl")]
+    assert screens and entries
+    assert [t for t in screens + entries if UNK in TOKENIZER.encode(t).ids] == []
+    assert all("\n" not in t for t in screens + entries)
+
+
+FRAME = {
+    "harness": "claude-code",
+    "dims": {"cols": 120, "rows": 40},
+    "pty": {"ms_since_last_output": 320, "alt_screen": False, "cursor": {"row": 37, "col": 4, "visible": True}},
+    "hook": {"hook_state": "turn_ended"},
+    "screen": {"bottom_lines": ["● ok", "⠋ Evaluating goal completion… (12s · esc to interrupt)", "❯ "]},
+}
+
+
+def test_a_screen_reads_as_plain_words_then_its_lines():
+    assert decision_screen_text(FRAME) == (
+        "claude-code, hook turn ended, cursor 2 4, quiet 1 ↵ ● ok ↵ * Evaluating goal completion... (<TIME> · esc to interrupt) ↵ ❯ "
+    )
+    alt = {**FRAME, "pty": {**FRAME["pty"], "alt_screen": True}}
+    assert decision_screen_text(alt).startswith("claude-code, hook turn ended, alternate screen, cursor 2 4, quiet 1 ↵ ")
+
+
+def test_a_transcript_entry_reads_as_its_harness_and_kind_then_its_text():
+    out = decision_entry_text("antigravity", "TOOL_RESPONSE", "The command exited with code 1.\nerror\x07")
+    assert out == "antigravity, tool response ↵ The command exited with code 1. ↵ error"
+
+
+def test_a_screen_says_which_hook_fired_last():
+    after_tool = {**FRAME, "hook": {"hook_state": "working", "last_hook": "PostToolUse"}}
+    after_prompt = {**FRAME, "hook": {"hook_state": "working", "last_hook": "UserPromptSubmit"}}
+    assert decision_screen_text(after_tool).startswith("claude-code, hook working, last hook post tool use, cursor 2 4, quiet 1 ↵ ")
+    assert decision_screen_text(after_tool) != decision_screen_text(after_prompt)
+    assert ", last hook" not in decision_screen_text(FRAME)
+
+
+def test_no_screen_text_carries_two_labels():
+    rows = [json.loads(l) for l in (ROOT / "dataset" / "labeled_surface.jsonl").read_text().splitlines() if l.strip()]
+    labels: dict[str, set[str]] = {}
+    for r in rows:
+        labels.setdefault(decision_screen_text(r["frame"]), set()).add(r["class_name"])
+    assert [t for t, classes in labels.items() if len(classes) > 1] == []

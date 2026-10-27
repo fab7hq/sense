@@ -1,0 +1,16 @@
+{
+  "name": "@fab7/sense",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test decision/label/*.test.mjs",
+    "label": "node decision/label/teacher.mjs"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  }
+}

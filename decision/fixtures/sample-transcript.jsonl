@@ -1,0 +1,14 @@
+{"type":"user","session_id":"claude-s1","message":{"role":"user","content":"Reply with the single word ok and nothing else."}}
+{"type":"assistant","session_id":"claude-s1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"User wants ok."},{"type":"text","text":"ok"}]}}
+{"type":"user","session_id":"claude-s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","is_error":false,"content":"ok\n"}]}}
+{"type":"user","session_id":"claude-s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_02","is_error":true,"content":"Command exited with non-zero status 1"}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run `echo ok` and `false`, then reply ok."}]}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_01","output":"Exit code: 0\nOutput:\nok\n"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_02","output":"Exit code: 1\nOutput:\n"}}
+{"session_id":"grok-s1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Reply with ok."}}}
+{"session_id":"grok-s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}
+{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\nRun `echo ok` and `false`, then reply ok.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-10-15T12:00:00Z.\n</ADDITIONAL_METADATA>"}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","thinking":"Running echo ok and false.","content":"I will run both commands now.","tool_calls":[{"id":"tc_1","name":"run_command","args":{"CommandLine":"echo ok"}}]}
+{"step_index":2,"source":"SYSTEM","type":"TOOL_RESPONSE","status":"DONE","content":"Created At: 2026-10-15T12:00:01Z\nCompleted At: 2026-10-15T12:00:01Z\n\nThe command exited with code 0.\nOutput:\nok\n"}
+{"step_index":3,"source":"SYSTEM","type":"TOOL_RESPONSE","status":"DONE","content":"Created At: 2026-10-15T12:00:02Z\nCompleted At: 2026-10-15T12:00:02Z\n\nThe command exited with code 1.\nOutput:\n"}
+{"step_index":4,"source":"SYSTEM","type":"USER_INPUT","status":"DONE","content":"<SYSTEM_MESSAGE>\nBackground task finished.\n</SYSTEM_MESSAGE>"}
