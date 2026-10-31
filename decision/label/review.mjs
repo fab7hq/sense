@@ -3,17 +3,17 @@
  *  to `<readings-dir>/<source>.jsonl`, one line per text. Texts it has already answered are skipped, so a run that
  *  stops can go on. `screen_gold.py` makes the texts and triages the readings.
  *
- *    node decision/label/review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|luna|local-jev|local-luna
+ *    node decision/label/review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|llm|local-jev
  *         [--limit N] [--budget USD] [--at-once 12]
  *
  *  `jev` (TYPESAFE_API_KEY) is paid and capped: a run whose estimated cost passes the budget stops before its first
- *  call, and the reader stops asking once the budget is spent. `luna` is OpenAI's GPT-6 Luna (OPENAI_API_KEY).
- *  `local-jev` (clef) and `local-luna` (Qwen) are the free stand-ins on the Mac's Ollama, through the same paths.
+ *  call, and the reader stops asking once the budget is spent. `llm` is the local Qwen on the Mac's Ollama, free.
+ *  `local-jev` (clef on Ollama) is Jev's free stand-in, through the same path.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {askTeacher, jevTeacher, llmTeacher, localLlmTeacher, localTeacher, SURFACE_SCREEN_QUESTION} from './teacher.mjs';
+import {askTeacher, jevTeacher, llmTeacher, localTeacher, SURFACE_SCREEN_QUESTION} from './teacher.mjs';
 
 // Jev bills input tokens only; a token is about 3 characters of screen text, and each call also carries the
 // question and the eight classes' criteria.
@@ -23,9 +23,8 @@ const QUESTION_TOKENS = 300;
 
 export const READERS = {
   jev: () => jevTeacher({budgetUsd: Infinity}),
-  luna: () => llmTeacher(),
+  llm: () => llmTeacher(),
   'local-jev': () => localTeacher(),
-  'local-luna': () => localLlmTeacher(),
 };
 
 export function estimateJevUsd(texts) {
@@ -62,11 +61,11 @@ async function main() {
   const [textsFile, readingsDir] = process.argv.slice(2, 4);
   const kind = arg('reader', 'local-jev');
   if (!textsFile || !readingsDir || !READERS[kind]) {
-    console.error('usage: review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|luna|local-jev|local-luna [--limit N] [--budget USD] [--at-once 12]');
+    console.error('usage: review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|llm|local-jev [--limit N] [--budget USD] [--at-once 12]');
     process.exit(2);
   }
   const teacher = READERS[kind]();
-  if (kind.startsWith('local')) teacher.timeoutMs = 180000;
+  if (kind !== 'jev') teacher.timeoutMs = 180000;
   const out = path.join(readingsDir, `${teacher.source}.jsonl`);
   const done = new Set(readLines(out).map(r => r.text_sha256));
   const limit = Number(arg('limit', '0'));

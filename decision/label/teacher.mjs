@@ -302,20 +302,18 @@ export function jevTeacher({
   };
 }
 
-// The LLM's calls start at most this many a minute, as prefill.mjs's do.
-const llmTurn = createLimiter(Number(process.env.SENSE_LLM_PER_MINUTE || 300));
-
-/** An LLM reader (`teacher_luna`: OpenAI's GPT-6 Luna) answering the same Choice question through chat completions,
- *  with structured output: one of the classes and a confidence. */
+/** The LLM reader (`teacher_llm`): the local Qwen on the Mac's Ollama, free, answering the same Choice question
+ *  through its chat completions with structured output: one of the classes and a confidence. Jev is the only
+ *  paid reader (the owner, 2026-10-31). */
 export function llmTeacher({
-  apiKey = process.env.OPENAI_API_KEY, fetchFn = fetch, model = 'gpt-6-luna', baseUrl = 'https://api.openai.com/v1',
-  reasoningEffort = 'low', source = 'teacher_luna', limiter = llmTurn, retryDelayMs = 2000,
+  model = 'qwen3.6:35b-a3b-mxfp8', baseUrl = 'http://127.0.0.1:11434/v1', fetchFn = fetch,
+  reasoningEffort = 'none', source = 'teacher_llm', limiter = async () => {}, retryDelayMs = 2000,
 } = {}) {
   return {
     ...teacherCounts(),
     url: `${baseUrl}/chat/completions`,
     model,
-    headers: {'Content-Type': 'application/json', ...(apiKey ? {Authorization: `Bearer ${apiKey}`} : {})},
+    headers: {'Content-Type': 'application/json'},
     fetchFn,
     source,
     budgetUsd: Infinity,
@@ -422,8 +420,8 @@ export async function refineWithTeacher(row, teacher) {
   return {...row, teacher: {source: teacher.source, choice: chosen, confidence: Number(ans?.confidence ?? 0)}};
 }
 
-/** Stand-ins on the Mac's Ollama, through the same paths, for free: a run is checked on them before the paid
- *  readers. clef answers Jev's System One API; the local Qwen answers OpenAI's chat completions. */
+/** Jev's stand-in on the Mac's Ollama, through the same path, for free: a run is checked on it before Jev is paid
+ *  for. clef answers Jev's System One API. */
 export function localTeacher({model = 'clef-flash:latest', baseUrl = 'http://127.0.0.1:11434', fetchFn = fetch} = {}) {
   return {
     ...jevTeacher({model, fetchFn, url: `${baseUrl}/v1/systemone`, budgetUsd: Infinity}),
@@ -433,10 +431,6 @@ export function localTeacher({model = 'clef-flash:latest', baseUrl = 'http://127
       return 0;
     },
   };
-}
-
-export function localLlmTeacher({model = 'qwen3.6:35b-a3b-mxfp8', baseUrl = 'http://127.0.0.1:11434/v1', fetchFn = fetch} = {}) {
-  return llmTeacher({apiKey: null, model, baseUrl, fetchFn, reasoningEffort: 'none', source: 'teacher_local_llm', limiter: async () => {}});
 }
 
 const CONVERSATION_CLASS_CRITERIA = {

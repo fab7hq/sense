@@ -1,6 +1,6 @@
 /** Optional prefill for the intent view, and the comparisons of the gold set, from two models: the
- *  decision model (TypeSafe's Jev, `jev-latest`, key in TYPESAFE_API_KEY) and the LLM (OpenAI's
- *  GPT-6 Luna, key in OPENAI_API_KEY). A prefill is only a suggestion the person
+ *  decision model (TypeSafe's Jev, `jev-latest`, key in TYPESAFE_API_KEY), the one paid reader, and the
+ *  LLM, the local Qwen on the Mac's Ollama, free (the owner, 2026-10-31). A prefill is only a suggestion the person
  *  confirms or changes; it is never a label by itself.
  *
  *    node decision/label/prefill.mjs <private-dir>    prefills the intent queue, one model after the other
@@ -14,10 +14,10 @@ import {ASK_EFFECT_CLASSES, ASK_RESULT_CLASSES, ASK_ROUTE_CLASSES, ASK_TASK_CLAS
 
 export const DECISION_MODEL = process.env.SENSE_DECISION_MODEL || 'jev-latest';
 const TYPESAFE_URL = 'https://api.typesafe.ai';
-export const LLM = process.env.SENSE_LLM || 'gpt-6-luna';
-const OPENAI_URL = 'https://api.openai.com/v1';
-// Both models are remote, so several calls run at once; the LLM's cap keeps it inside the key's
-// rate limit, and a 429 waits and retries.
+export const LLM = process.env.SENSE_LLM || 'qwen3.6:35b-a3b-mxfp8';
+const LLM_URL = process.env.SENSE_LLM_URL || 'http://127.0.0.1:11434/v1';
+// Several calls run at once; the LLM's cap keeps a busy Ollama from queueing them all, and a 429
+// or a server error waits and retries.
 const AT_ONCE = 12;
 const LLM_PER_MINUTE = Number(process.env.SENSE_LLM_PER_MINUTE || 300);
 const llmTurn = createLimiter(LLM_PER_MINUTE);
@@ -87,12 +87,11 @@ async function askDecisionModel(state, questions, {fetch: fetchFn = fetch, model
 }
 
 /** One request to the LLM, which answers with a JSON object. */
-async function askLlm(prompt, {fetch: fetchFn = fetch, llm = LLM, llmKey = process.env.OPENAI_API_KEY} = {}) {
-  if (!llmKey) throw new Error('OPENAI_API_KEY is not set');
-  const body = {model: llm, reasoning_effort: 'low', response_format: {type: 'json_object'}, messages: [{role: 'user', content: prompt}]};
+async function askLlm(prompt, {fetch: fetchFn = fetch, llm = LLM} = {}) {
+  const body = {model: llm, reasoning_effort: 'none', response_format: {type: 'json_object'}, messages: [{role: 'user', content: prompt}]};
   const call = async () => {
     await llmTurn();
-    return post(fetchFn, `${OPENAI_URL}/chat/completions`, body, 300000, {Authorization: `Bearer ${llmKey}`});
+    return post(fetchFn, `${LLM_URL}/chat/completions`, body, 300000, {});
   };
   const data = await withRetry(call);
   const reply = data.choices?.[0]?.message?.content ?? '';

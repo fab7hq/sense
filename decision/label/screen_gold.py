@@ -2,7 +2,7 @@
 (`review.mjs`), and their readings are triaged against the rows' own labels for the person who checks them.
 
     python -m decision.label.screen_gold texts <dataset-dir> <screen_texts.jsonl>
-    node decision/label/review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|luna|local-jev|local-luna
+    node decision/label/review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|llm|local-jev
     python -m decision.label.screen_gold triage <dataset-dir> <readings-dir> <out-dir>
 
 Triage, per screen text:
@@ -25,7 +25,7 @@ from decision.train.asks import read_jsonl
 from decision.train.jobs import screen_digest
 from decision.train.normalize import decision_screen_text
 
-READERS = ("teacher_jev", "teacher_luna")
+READERS = ("teacher_jev", "teacher_llm")
 # Below this confidence a reading is unsure, as the screen head's own `unsure_below`.
 UNSURE_BELOW = 0.6
 AUDIT_SHARE = 0.05
@@ -59,10 +59,10 @@ def sure(reading: dict[str, Any] | None) -> bool:
     return bool(reading) and reading.get("choice") is not None and float(reading.get("confidence", 0)) >= UNSURE_BELOW
 
 
-def bucket(rule_labels: set[str], jev: dict[str, Any] | None, luna: dict[str, Any] | None) -> str:
+def bucket(rule_labels: set[str], jev: dict[str, Any] | None, llm: dict[str, Any] | None) -> str:
     if len(rule_labels) > 1:
         return "review_same_screen"
-    if not (sure(jev) and sure(luna)) or jev["choice"] != luna["choice"]:
+    if not (sure(jev) and sure(llm)) or jev["choice"] != llm["choice"]:
         return "review_split"
     return "gold" if jev["choice"] in rule_labels else "review_models_vs_rule"
 
@@ -80,13 +80,13 @@ def triage(rows: list[dict[str, Any]], readings: dict[str, dict[str, dict[str, A
     files: dict[str, list[dict[str, Any]]] = {"gold": [], "review_models_vs_rule": [], "review_split": [], "review_same_screen": []}
     for text, group in by_text.items():
         digest = screen_digest(text)
-        jev, luna = readings["teacher_jev"].get(digest), readings["teacher_luna"].get(digest)
+        jev, llm = readings["teacher_jev"].get(digest), readings["teacher_llm"].get(digest)
         labels = sorted({r["class_name"] for r in group})
-        files[bucket(set(labels), jev, luna)].append({
+        files[bucket(set(labels), jev, llm)].append({
             "text_sha256": digest, "harness": group[0]["frame"]["harness"], "text": text,
             "rule": labels[0] if len(labels) == 1 else labels,
             "jev": {k: jev[k] for k in ("choice", "confidence")} if jev else None,
-            "luna": {k: luna[k] for k in ("choice", "confidence")} if luna else None,
+            "llm": {k: llm[k] for k in ("choice", "confidence")} if llm else None,
             "rows": [row_facts(r) for r in group],
         })
     rng = random.Random(seed)
@@ -115,17 +115,17 @@ def agreement(files: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, dic
     out: dict[str, dict[str, dict[str, Any]]] = {"harness": {}, "class": {}}
     for name in ("gold", "review_models_vs_rule", "review_split"):
         for x in files[name]:
-            jev, luna = (x["jev"] or {}).get("choice"), (x["luna"] or {}).get("choice")
+            jev, llm = (x["jev"] or {}).get("choice"), (x["llm"] or {}).get("choice")
             for group, key in (("harness", x["harness"]), ("class", x["rule"])):
-                c = out[group].setdefault(key, {"texts": 0, "rule_jev": 0, "rule_luna": 0, "jev_luna": 0, "all_three": 0})
+                c = out[group].setdefault(key, {"texts": 0, "rule_jev": 0, "rule_llm": 0, "jev_llm": 0, "all_three": 0})
                 c["texts"] += 1
                 c["rule_jev"] += jev == x["rule"]
-                c["rule_luna"] += luna == x["rule"]
-                c["jev_luna"] += jev is not None and jev == luna
-                c["all_three"] += jev == luna == x["rule"]
+                c["rule_llm"] += llm == x["rule"]
+                c["jev_llm"] += jev is not None and jev == llm
+                c["all_three"] += jev == llm == x["rule"]
     for group in out.values():
         for c in group.values():
-            for k in ("rule_jev", "rule_luna", "jev_luna", "all_three"):
+            for k in ("rule_jev", "rule_llm", "jev_llm", "all_three"):
                 c[k] = round(c[k] / c["texts"], 3)
     return out
 

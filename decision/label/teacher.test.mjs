@@ -25,7 +25,6 @@ import {
   refineConvWithTeacher,
   localTeacher,
   llmTeacher,
-  localLlmTeacher,
 } from './teacher.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -222,7 +221,6 @@ test('contrastive rows built from the canonical corpus never copy a training row
   const pairs = generateConversationContrastivePairs(convRows);
   assertNoHeldOutCopies([...convRows, ...pairs], convKey, convContent, 'conversation contrastive');
 });
-
 
 const AMBIGUOUS = {
   class_index: 4, class_name: 'waiting_permission', label_source: 'hook_exact', affordances: [],
@@ -431,36 +429,25 @@ test('a server error is tried again, and an answer after it counts', async () =>
   assert.deepEqual(teacher.failures, {count: 0, byCause: {}, first: null, retried: 2});
 });
 
-test('Luna reads the screen alone through chat completions with structured output, by its limiter', async () => {
+test('the LLM reader is the local Qwen on Ollama: the screen alone, structured output, no key, thinking off', async () => {
   const calls = [];
   let turns = 0;
   const fetchFn = async (url, init) => {
     calls.push({url, init, body: JSON.parse(init.body)});
     return {ok: true, json: async () => ({choices: [{message: {content: '{"choice":"waiting_permission","confidence":0.8}'}}], usage: {prompt_tokens: 700, completion_tokens: 20}})};
   };
-  const teacher = llmTeacher({apiKey: 'k', fetchFn, limiter: async () => { turns++; }});
+  const teacher = llmTeacher({fetchFn, limiter: async () => { turns++; }});
   const row = await refineWithTeacher(AMBIGUOUS, teacher);
-  assert.equal(calls[0].url, 'https://api.openai.com/v1/chat/completions');
-  assert.equal(calls[0].init.headers.Authorization, 'Bearer k');
-  assert.equal(calls[0].body.model, 'gpt-6-luna');
+  assert.equal(calls[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+  assert.equal(calls[0].body.model, 'qwen3.6:35b-a3b-mxfp8');
+  assert.equal(calls[0].body.reasoning_effort, 'none');
   assert.deepEqual(calls[0].body.response_format.json_schema.schema.properties.choice.enum, SURFACE_CLASSES);
   const prompt = calls[0].body.messages[0].content;
   for (const word of ['PermissionRequest', 'permission_prompt', 'Hook']) assert.ok(!prompt.includes(word), word);
-  assert.deepEqual(row.teacher, {source: 'teacher_luna', choice: 'waiting_permission', confidence: 0.8});
+  assert.deepEqual(row.teacher, {source: 'teacher_llm', choice: 'waiting_permission', confidence: 0.8});
   assert.equal(row.class_name, AMBIGUOUS.class_name);
   assert.equal(turns, 1);
   assert.deepEqual([teacher.inputTokens, teacher.outputTokens, teacher.calls], [700, 20, 1]);
 });
 
-test('the local LLM stand-in asks Ollama the same chat question, without a key, thinking off', async () => {
-  const calls = [];
-  const fetchFn = async (url, init) => {
-    calls.push({url, init, body: JSON.parse(init.body)});
-    return {ok: true, json: async () => ({choices: [{message: {content: '{"choice":"idle_ready","confidence":0.6}'}}], usage: {prompt_tokens: 5, completion_tokens: 5}})};
-  };
-  const row = await refineWithTeacher(AMBIGUOUS, localLlmTeacher({fetchFn}));
-  assert.equal(calls[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
-  assert.equal(calls[0].init.headers.Authorization, undefined);
-  assert.equal(calls[0].body.reasoning_effort, 'none');
-  assert.equal(row.teacher.source, 'teacher_local_llm');
-});

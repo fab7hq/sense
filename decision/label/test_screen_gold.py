@@ -36,11 +36,11 @@ def test_triage_writes_review_rows_with_their_hooks_and_both_readings_and_keeps_
     rows = [row(["❯ a"], "idle_ready"), row(["Generating... a"], "working_generating"), row(["x"], "idle_ready"), row(["x"], "working_tool", hook="ready")]
     digest = lambda r: screen_digest(decision_screen_text(r["frame"]))
     readings = {"teacher_jev": {digest(rows[0]): reading("idle_ready"), digest(rows[1]): reading("idle_ready")},
-                "teacher_luna": {digest(rows[0]): reading("idle_ready"), digest(rows[1]): reading("idle_ready")}}
+                "teacher_llm": {digest(rows[0]): reading("idle_ready"), digest(rows[1]): reading("idle_ready")}}
     files = triage(rows, readings)
     assert [len(files[k]) for k in ("gold", "audit", "review_models_vs_rule", "review_split", "review_same_screen")] == [1, 1, 1, 0, 1]
     vs = files["review_models_vs_rule"][0]
-    assert (vs["rule"], vs["jev"], vs["luna"], vs["rows"][0]["hook_state"], vs["rows"][0]["scenario"]) == (
+    assert (vs["rule"], vs["jev"], vs["llm"], vs["rows"][0]["hook_state"], vs["rows"][0]["scenario"]) == (
         "working_generating", reading("idle_ready"), reading("idle_ready"), "working", "plain_short_turn")
     same = files["review_same_screen"][0]
     assert same["rule"] == ["idle_ready", "working_tool"] and [r["hook_state"] for r in same["rows"]] == ["working", "ready"]
@@ -48,4 +48,4 @@ def test_triage_writes_review_rows_with_their_hooks_and_both_readings_and_keeps_
     assert beside[1]["class_name"] == "working_generating" and beside[1]["teachers"]["teacher_jev"] == reading("idle_ready")
     assert "teachers" not in beside[2]
     agree = agreement(files)["harness"]["grok"]
-    assert agree["texts"] == 2 and agree["all_three"] == 0.5 and agree["jev_luna"] == 1.0
+    assert agree["texts"] == 2 and agree["all_three"] == 0.5 and agree["jev_llm"] == 1.0

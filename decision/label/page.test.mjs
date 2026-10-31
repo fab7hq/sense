@@ -149,16 +149,12 @@ test('the LLM answer becomes labels, dropping unknown classes', async () => {
     sent = {url, headers: init.headers, body: JSON.parse(init.body)};
     return {ok: true, json: async () => ({choices: [{message: {content: '```json\n' + answer + '\n```'}}]})};
   };
-  const labels = await prefillFromLlm('add a CSV export', {fetch: fakeFetch, llmKey: 'oa-key'});
-  assert.equal(sent.url, 'https://api.openai.com/v1/chat/completions');
-  assert.equal(sent.headers.Authorization, 'Bearer oa-key');
-  assert.equal(sent.body.model, 'gpt-6-luna');
+  const labels = await prefillFromLlm('add a CSV export', {fetch: fakeFetch});
+  assert.equal(sent.url, 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(sent.headers.Authorization, undefined, 'the local LLM takes no key');
+  assert.equal(sent.body.model, 'qwen3.6:35b-a3b-mxfp8');
   assert.deepEqual(sent.body.response_format, {type: 'json_object'});
-  assert.deepEqual(labels, {task: ['implement'], result: 'workspace_change', effects: ['write'], route: 'direct', model: 'gpt-6-luna'});
-  const saved = process.env.OPENAI_API_KEY;
-  delete process.env.OPENAI_API_KEY;
-  await assert.rejects(prefillFromLlm('add a CSV export', {fetch: fakeFetch}), /OPENAI_API_KEY/);
-  if (saved) process.env.OPENAI_API_KEY = saved;
+  assert.deepEqual(labels, {task: ['implement'], result: 'workspace_change', effects: ['write'], route: 'direct', model: 'qwen3.6:35b-a3b-mxfp8'});
 });
 
 test('comparing two prefills names the fields they agree on', () => {

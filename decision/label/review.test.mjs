@@ -28,7 +28,7 @@ test('each text is read once, from its text alone, and every answer is handed on
 });
 
 test('a failed or off-list answer is counted with its cause and hands nothing on', async () => {
-  const teacher = llmTeacher({apiKey: 'k', limiter: async () => {}, retryDelayMs: 1, fetchFn: async (_url, init) => {
+  const teacher = llmTeacher({limiter: async () => {}, retryDelayMs: 1, fetchFn: async (_url, init) => {
     const prompt = JSON.parse(init.body).messages[0].content;
     if (prompt.includes('grok')) return {ok: false, status: 500, text: async () => 'down'};
     return {ok: true, json: async () => ({choices: [{message: {content: '{"choice":"asleep","confidence":1}'}}], usage: {}})};
