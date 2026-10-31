@@ -8,7 +8,8 @@ Fab7's Sense models, one folder each.
     kind, an Ask's task, effects and route, which practice rules apply, and
     whether an Eval window does its requirement.
   - It ships as one int8 ONNX graph on Hugging Face `fab7hq/sense-d`.
-  - Spec: `plans/sense-d/spec/bundle.md` and `labels.md`.
+  - Spec: `plans/sense-d/spec/bundle.md` and `labels.md`; how every release
+    is made: `pipeline.md`.
 - **`thinking/`: sense-t**, a thinking model, may come later.
 
 ## Boundaries
