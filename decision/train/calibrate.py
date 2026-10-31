@@ -23,6 +23,10 @@ RISKY_RECALL = 0.99
 
 UNSURE_PRECISION = 0.8
 
+# A class with fewer calibration positives than this keeps 0.5: a threshold fitted on a handful of
+# examples moves wherever they fall (`diagnose` with 7: 0.55 in 0.1.0, 0.81 in 0.1.1's first export).
+MIN_POSITIVES = 20
+
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-x))
@@ -55,9 +59,9 @@ def recall_threshold(probs: np.ndarray, targets: np.ndarray, recall: float = RIS
     return float(positives[math.ceil(recall * len(positives)) - 1])
 
 
-def f1_threshold(probs: np.ndarray, targets: np.ndarray) -> float:
+def f1_threshold(probs: np.ndarray, targets: np.ndarray, min_positives: int = MIN_POSITIVES) -> float:
     y = np.asarray(targets) == 1
-    if not y.any():
+    if y.sum() < min_positives:
         return 0.5
 
     def f1(t: float) -> float:
