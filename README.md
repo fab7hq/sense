@@ -9,14 +9,16 @@ Fab7's Sense models, one folder each.
     whether an Eval window does its requirement.
   - It ships as one int8 ONNX graph on Hugging Face `fab7hq/sense-d`.
   - Spec: `plans/sense-d/spec/bundle.md` and `labels.md`; how every release
-    is made: `pipeline.md`.
+    is made: `pipeline.md`, summed up for agents in [`AGENTS.md`](AGENTS.md).
 - **`thinking/`: sense-t**, a thinking model, may come later.
 
 ## Boundaries
 
 - **Model artifacts only:** no Rust and no `weft` dependency.
-- **Human labels only:**
-  - Screens and transcript entries come from HostLab runs.
+- **No label from a model alone:**
+  - Screens and transcript entries come from HostLab runs on the local
+    tier. A rule labels them; readers (gpt-6-luna, Jev, a local LLM) and the
+    harness check them (`AGENTS.md`).
   - Asks, rules and windows are labelled by a person, templates or the
     paper.
   - The owner's own rows stay in `~/.fab7/sense-private/` (0700), and
