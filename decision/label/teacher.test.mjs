@@ -23,6 +23,7 @@ import {
   jevTeacher,
   refineWithTeacher,
   refineConvWithTeacher,
+  localTeacher,
 } from './teacher.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -245,9 +246,44 @@ test('the teacher asks Jev, with the key, an instructed question, and records it
   assert.equal(calls[0].init.headers.Authorization, 'Bearer test-key');
   assert.equal(calls[0].body.model, 'jev-latest');
   assert.ok(calls[0].body.questions.class_name.instructions.length > 0);
-  assert.equal(row.label_source, 'teacher_jev');
-  assert.ok(VALID_LABEL_SOURCES.has(row.label_source));
+  assert.equal(row.label_source, AMBIGUOUS.label_source, 'the row keeps its own label');
+  assert.equal(row.class_name, AMBIGUOUS.class_name);
+  assert.deepEqual(row.teacher, {source: 'teacher_jev', choice: 'waiting_permission', confidence: 0.95});
   assert.equal(teacher.inputTokens, 300);
+});
+
+test('the teacher reads the screen alone: no hook, no scenario', async () => {
+  const {calls, fetchFn} = stubFetch({type: 'choice', choice: 'idle_ready', confidence: 0.9});
+  const frame = {...AMBIGUOUS.frame, pty: {...AMBIGUOUS.frame.pty, alt_screen: true, cursor: {row: 37, col: 4}}, hook: {hook_state: 'working', last_hook: 'PreToolUse', tool_name: 'Bash'}};
+  await refineWithTeacher({...AMBIGUOUS, frame}, jevTeacher({apiKey: 'k', fetchFn}));
+  const state = calls[0].body.state;
+  assert.equal(state, 'codex, alternate screen, cursor 2 4, quiet 1\nAllow command? [y/n]');
+  for (const word of ['hook', 'Hook', 'PreToolUse', 'working', 'permission_prompt', 'Bash']) assert.ok(!state.includes(word), word);
+});
+
+test('a teacher answer that is no class is counted as a failure, and the row stays as it was', async () => {
+  const teacher = jevTeacher({apiKey: 'k', fetchFn: stubFetch({type: 'choice', choice: 'sleeping', confidence: 0.9}).fetchFn});
+  const row = await refineWithTeacher(AMBIGUOUS, teacher);
+  assert.equal(row.teacher, undefined);
+  assert.equal(teacher.failures.byCause['not a class'], 1);
+});
+
+test('the local stand-in asks Ollama the same question and answers as Jev does, for free', async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push({url, body: JSON.parse(init.body)});
+    return {ok: true, json: async () => ({message: {content: JSON.stringify({choice: 'waiting_permission', confidence: 0.7})}, prompt_eval_count: 410})};
+  };
+  const teacher = localTeacher({fetchFn});
+  const row = await refineWithTeacher(AMBIGUOUS, teacher);
+  assert.equal(calls[0].url, 'http://127.0.0.1:11434/api/chat');
+  assert.equal(calls[0].body.model, 'clef-flash:latest');
+  assert.deepEqual(calls[0].body.format.properties.choice.enum, SURFACE_CLASSES);
+  assert.ok(!calls[0].body.messages[0].content.includes('PermissionRequest'));
+  assert.deepEqual(row.teacher, {source: 'teacher_local', choice: 'waiting_permission', confidence: 0.7});
+  assert.equal(row.label_source, 'hook_exact');
+  assert.equal(teacher.inputTokens, 410);
+  assert.equal(teacher.spentUsd(), 0);
 });
 
 test('the teacher stops asking once its budget is spent', async () => {
@@ -324,7 +360,7 @@ test('a row Jev was unsure about keeps its own label and source, with Jev\'s ans
   const row = await refineWithTeacher(AMBIGUOUS, jevTeacher({apiKey: 'test-key', fetchFn}));
   assert.equal(row.class_name, AMBIGUOUS.class_name);
   assert.equal(row.label_source, AMBIGUOUS.label_source);
-  assert.deepEqual(row.teacher, {choice: 'waiting_question', confidence: 0.55});
+  assert.deepEqual(row.teacher, {source: 'teacher_jev', choice: 'waiting_question', confidence: 0.55});
 });
 
 test('Jev confirms an entry only when it picks the same kind', async () => {
@@ -345,4 +381,44 @@ test('a failed Jev call is counted with its cause, never silently dropped', asyn
   const broken = jevTeacher({apiKey: 'k', fetchFn: async () => { throw new Error('socket hang up'); }});
   await refineConvWithTeacher(entry, broken);
   assert.deepEqual(broken.failures, {count: 1, byCause: {Error: 1}, first: 'Error: socket hang up'});
+});
+
+test('a settled frame after the interrupt key with no sign of work is idle, from the scenario, whatever the hook says', () => {
+  const rule = '─'.repeat(60);
+  const frame = (harness, scenario, stepIndex, lines, trigger = 'settled', hook = {hook_state: 'working', last_hook: 'UserPromptSubmit'}) => ({
+    run_id: 'r1', harness, scenario, step_index: stepIndex, trigger, dims: {cols: 80, rows: 24}, pty: {ms_since_last_output: 5600}, hook, screen: {bottom_lines: lines},
+  });
+  const agyInterrupted = ['> Write a detailed 20-line explanation of terminal emulators.', 'Interrupted · What should Antigravity CLI do instead?', rule, '>', rule, '? for shortcuts'];
+  const grokRestored = ['  ╭' + rule, '  │ ❯ Write a detailed 20-line explanation of terminal emulators.', '  ╰' + rule, '', '  Shift+Tab:mode  │  Ctrl+x:shortcuts'];
+  for (const [harness, lines] of [['antigravity', agyInterrupted], ['grok', grokRestored]]) {
+    for (const scenario of ['mid_turn_interrupt', 'mid_turn_interrupt_early']) {
+      const row = labelFrameDeterministic(frame(harness, scenario, 1, lines));
+      assert.equal(row.class_name, 'idle_ready');
+      assert.equal(row.label_source, 'scenario_exact');
+      assert.equal(row._ambiguous, false);
+      assert.ok(!validateLabeledSurfaceRow(row).some(e => e.includes('label_source')));
+    }
+  }
+  const sameHookNoFrame = labelFrameDeterministic(frame('antigravity', 'mid_turn_interrupt', 1, agyInterrupted, 'settled', {hook_state: null}));
+  assert.equal(sameHookNoFrame.label_source, 'scenario_exact');
+});
+
+test('a frame after the interrupt key that still shows work, or before it, keeps its hook label', () => {
+  const rule = '─'.repeat(60);
+  const frame = (harness, stepIndex, lines, trigger = 'settled') => ({
+    run_id: 'r1', harness, scenario: 'mid_turn_interrupt', step_index: stepIndex, trigger, dims: {cols: 80, rows: 24}, pty: {ms_since_last_output: 1100},
+    hook: {hook_state: 'working', last_hook: 'UserPromptSubmit'}, screen: {bottom_lines: lines},
+  });
+  const agyWorking = ['> Write a detailed 20-line explanation of terminal emulators.', '⣽ Generating...', rule, '>', rule, 'esc to cancel'];
+  const grokWaiting = ['    ⠹ Waiting for response… 0.3s', '', '  ╭' + rule, '  │ ❯', '  ╰' + rule, '', '  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts'];
+  const idle = ['Interrupted · What should Antigravity CLI do instead?', rule, '>', rule, '? for shortcuts'];
+  for (const [harness, lines] of [['antigravity', agyWorking], ['grok', grokWaiting]]) {
+    const row = labelFrameDeterministic(frame(harness, 1, lines));
+    assert.equal(row.class_name, 'working_generating');
+    assert.equal(row.label_source, 'hook_exact');
+  }
+  assert.equal(labelFrameDeterministic(frame('antigravity', 0, idle)).label_source, 'hook_exact', 'before the interrupt key');
+  assert.equal(labelFrameDeterministic(frame('antigravity', 1, idle, 'hook')).label_source, 'hook_exact', 'a hook frame, not a settled one');
+  assert.equal(labelFrameDeterministic({...frame('antigravity', 1, idle), scenario: 'plain_short_turn'}).label_source, 'hook_exact', 'another scenario');
+  assert.equal(labelFrameDeterministic(frame('grok', 1, ['', ''])).label_source, 'hook_exact', 'a blank screen shows nothing');
 });

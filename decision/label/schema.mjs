@@ -31,7 +31,7 @@ export const CONVERSATION_CLASSES = [
   'internal_skip',
 ];
 
-export const VALID_LABEL_SOURCES = new Set(['hook_exact', 'teacher_local', 'teacher_jev', 'contrastive_synthetic']);
+export const VALID_LABEL_SOURCES = new Set(['hook_exact', 'scenario_exact', 'teacher_local', 'teacher_jev', 'contrastive_synthetic']);
 
 export function validateObserveFrame(frame) {
   const errors = [];

@@ -7,7 +7,8 @@
  *    - `dataset/labeled_conversation.jsonl` (`ConversationEntry` 0..4)
  *
  *  Combines:
- *    1. Tier 1 (`hook_exact`): Deterministic scenario, hook, and schema ground truth
+ *    1. Tier 1 (`hook_exact`): Deterministic scenario, hook, and schema ground truth; `scenario_exact` where the
+ *       scenario says what the hooks cannot (a settled frame after the harness's own interrupt key)
  *    2. Tier 2 (`teacher_jev`): TypeSafe's Jev reviews ambiguous transition frames, within a dollar budget
  *    3. Tier 3 (`contrastive_synthetic`): Paired contrastive negatives tagged with shared `pair_id`
  */
@@ -90,13 +91,6 @@ export function extractAffordances(className, bottomLines = []) {
   return affordances;
 }
 
-const HOOK_VALID_SURFACE_CLASSES = {
-  ready: new Set(['idle_ready']),
-  working: new Set(['working_generating', 'working_tool']),
-  waiting: new Set(['waiting_permission', 'waiting_question', 'waiting_trust_or_auth']),
-  turn_ended: new Set(['idle_ready', 'working_post_hook', 'error_or_limit']),
-};
-
 // A harness's own words when it waits for the person to trust a folder, sign in or finish its setup.
 const TRUST_TEXT =
   /trust this folder|trust the contents|Do you trust the files|login required|Please sign in|device-auth|Update available.*install\?|Choose your color scheme|Terms of Service & Data Use/i;
@@ -109,7 +103,24 @@ const ERROR_TEXT =
 const QUESTION_TOOLS = /^(AskUserQuestion|request_user_input|ask_user_question|ask_question)$/;
 
 // Signs on screen that the harness is still at work.
-const WORKING_NOW = /esc to interrupt|esc to cancel|Working|Generating|Thinking|Retrying|• Running|● Bash|cat |grep /i;
+const WORKING_NOW =
+  /esc to interrupt|esc to cancel|Ctrl\+c:cancel|Waiting for response|Working|Generating|Thinking|Retrying|• Running|● Bash|cat |grep /i;
+
+// Scenarios that press the harness's own interrupt key, and the step that presses it. Some harnesses send no hook
+// for an interrupt, so the hooks cannot say what a frame after it shows.
+const INTERRUPT_STEPS = {mid_turn_interrupt: 1, mid_turn_interrupt_early: 1};
+
+/** A settled frame after the interrupt key, showing a screen with no sign of work on it: the turn has ended. */
+function idleAfterInterrupt(frame, bottomTail) {
+  const step = INTERRUPT_STEPS[frame.scenario];
+  return (
+    step !== undefined &&
+    frame.trigger === 'settled' &&
+    frame.step_index >= step &&
+    bottomTail.trim() !== '' &&
+    !WORKING_NOW.test(bottomTail)
+  );
+}
 
 /** An error line with nothing below it still working: the turn has failed, whatever the hooks last said. */
 function errorIsLatest(lines) {
@@ -129,8 +140,12 @@ export function labelFrameDeterministic(frame, idx = 0) {
 
   let className = null;
   let ambiguous = false;
+  let labelSource = 'hook_exact';
 
-  if (hookState === 'ready') {
+  if (idleAfterInterrupt(frame, bottomTail)) {
+    className = 'idle_ready';
+    labelSource = 'scenario_exact';
+  } else if (hookState === 'ready') {
     className = 'idle_ready';
   } else if (hookState === 'turn_ended') {
     if (
@@ -213,10 +228,12 @@ export function labelFrameDeterministic(frame, idx = 0) {
     'clarifying_question',
     'goal_post_stop_check',
     'mid_turn_interrupt',
+    'mid_turn_interrupt_early',
   ]);
   if (
-    teacherScenarios.has(scenario) ||
-    (frame.trigger === 'settled' && hookState === 'working' && frame.pty?.ms_since_last_output >= 800)
+    labelSource !== 'scenario_exact' &&
+    (teacherScenarios.has(scenario) ||
+      (frame.trigger === 'settled' && hookState === 'working' && frame.pty?.ms_since_last_output >= 800))
   ) {
     ambiguous = true;
   }
@@ -230,7 +247,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
     class_name: className,
     scenario_id: scenarioId,
     pair_id: null,
-    label_source: 'hook_exact',
+    label_source: labelSource,
     affordances: extractAffordances(className, lines),
     frame,
     _ambiguous: ambiguous,
@@ -271,11 +288,11 @@ export function jevTeacher({apiKey = process.env.TYPESAFE_API_KEY, fetchFn = fet
 }
 
 /** One Choice question to the teacher; its answer, or null when the budget is spent or the call fails. */
-async function askTeacher(teacher, state, instructions, criteria) {
+export async function askTeacher(teacher, state, instructions, criteria) {
   if (teacher.spentUsd() >= teacher.budgetUsd) return null;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
+    const timer = setTimeout(() => controller.abort(), teacher.timeoutMs ?? 20000);
     const res = await teacher.fetchFn(teacher.url, {
       method: 'POST',
       headers: teacher.headers,
@@ -301,33 +318,72 @@ function failed(teacher, cause, message) {
   return null;
 }
 
+/** How long a screen has been quiet, in the decision model's buckets. */
+function quietBucket(ms) {
+  if (ms < 150) return '0';
+  if (ms <= 1000) return '1';
+  if (ms <= 5000) return '2';
+  return '3';
+}
+
+/** A screen as the decision model reads it: its facts (harness, alternate screen, cursor, quiet) and its last 15
+ *  lines. No hook and no scenario: a teacher that sees them echoes them. */
+export function screenOnlyText(frame) {
+  const rows = Number(frame.dims?.rows ?? 40);
+  const cursor = frame.pty?.cursor ?? {};
+  const fromBottom = Math.max(0, Math.min(40, rows - 1 - Number(cursor.row ?? rows - 1)));
+  const facts = [HARNESSES.includes(frame.harness) ? frame.harness : 'unknown'];
+  if (frame.pty?.alt_screen) facts.push('alternate screen');
+  facts.push(`cursor ${fromBottom} ${Math.max(0, Number(cursor.col ?? 0))}`, `quiet ${quietBucket(Number(frame.pty?.ms_since_last_output ?? 0))}`);
+  const lines = (frame.screen?.bottom_lines || []).filter(l => String(l).trim() !== '').slice(-15);
+  return [facts.join(', '), ...lines].join('\n');
+}
+
+/** The teacher's reading of a screen, from the screen alone, kept beside the row's own label, which stays its own. */
 export async function refineWithTeacher(row, teacher) {
-  const hookState = row.frame.hook?.hook_state ?? null;
-  const state = [
-    `Harness: ${row.frame.harness}`,
-    `Hook state: ${hookState ?? 'none'} (last_hook: ${row.frame.hook?.last_hook ?? 'none'})`,
-    `Scenario: ${row.frame.scenario}`,
-    `Cursor row_from_bottom: ${(row.frame.dims?.rows || 40) - 1 - (row.frame.pty?.cursor?.row || 0)}, quiet_ms: ${row.frame.pty?.ms_since_last_output ?? 0}`,
-    'Screen bottom lines:',
-    ...(row.frame.screen?.bottom_lines || []),
-  ].join('\n');
-  const ans = await askTeacher(teacher, state, "Which state is this coding agent's terminal screen in?", SURFACE_CLASS_CRITERIA);
+  const ans = await askTeacher(teacher, screenOnlyText(row.frame), "Which state is this coding agent's terminal screen in?", SURFACE_CLASS_CRITERIA);
   const chosen = ans?.choice;
+  if (ans && SURFACE_CLASSES.indexOf(chosen) < 0) failed(teacher, 'not a class', String(chosen));
   if (SURFACE_CLASSES.indexOf(chosen) < 0) return row;
-  const conf = Number(ans?.confidence ?? 0);
-  const allowedSet = hookState ? HOOK_VALID_SURFACE_CLASSES[hookState] : null;
-  const isHookCompatible = !allowedSet || allowedSet.has(chosen);
-  // The teacher overrides the deterministic label only when it fits the hook invariant and is confident.
-  if (conf < 0.80 || !isHookCompatible) {
-    // Jev's answer is kept beside the row's own label, which stays its own.
-    return {...row, teacher: {choice: chosen, confidence: conf}};
-  }
+  return {...row, teacher: {source: teacher.source, choice: chosen, confidence: Number(ans?.confidence ?? 0)}};
+}
+
+/** A stand-in for Jev on the Mac's Ollama, answering the same Choice questions through the same path, for free:
+ *  a run is checked on it before Jev is paid for. */
+export function localTeacher({model = 'clef-flash:latest', baseUrl = 'http://127.0.0.1:11434', fetchFn = fetch} = {}) {
+  const ollama = async (_url, init) => {
+    const {state, questions} = JSON.parse(init.body);
+    const {instructions, criteria} = questions.class_name;
+    const options = Object.entries(criteria).map(([c, d]) => `- ${c}: ${d}`).join('\n');
+    const res = await fetchFn(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      signal: init.signal,
+      body: JSON.stringify({
+        model,
+        stream: false,
+        options: {temperature: 0},
+        format: {type: 'object', properties: {choice: {type: 'string', enum: Object.keys(criteria)}, confidence: {type: 'number'}}, required: ['choice', 'confidence']},
+        messages: [{role: 'user', content: `${instructions}\nOptions:\n${options}\nAnswer with the option and your confidence from 0 to 1.\n\n${state}`}],
+      }),
+    });
+    if (!res.ok) return res;
+    const data = await res.json();
+    const answer = JSON.parse(data.message?.content ?? '{}');
+    return {ok: true, json: async () => ({answers: {class_name: {type: 'choice', ...answer}}, usage: {input_tokens: data.prompt_eval_count ?? 0}})};
+  };
   return {
-    ...row,
-    class_index: SURFACE_CLASSES.indexOf(chosen),
-    class_name: chosen,
-    label_source: teacher.source,
-    affordances: extractAffordances(chosen, row.frame.screen?.bottom_lines || []),
+    url: `${baseUrl}/api/chat`,
+    model,
+    headers: {},
+    fetchFn: ollama,
+    source: 'teacher_local',
+    budgetUsd: Infinity,
+    inputTokens: 0,
+    failures: {count: 0, byCause: {}, first: null},
+    spentUsd() {
+      return 0;
+    },
   };
 }
 
@@ -1367,7 +1423,7 @@ export async function runTeacherPipeline({
       let row = labelFrameDeterministic(frame, frameIdx++);
       if (useTeacher && row._ambiguous && (frame.trigger === 'settled' || teacherCalls < 48)) {
         row = await refineWithTeacher(row, teacher);
-        if (row.label_source === teacher.source) teacherCalls++;
+        if (row.teacher) teacherCalls++;
       }
       delete row._ambiguous;
       delete row._idx;
