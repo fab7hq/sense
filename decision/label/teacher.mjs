@@ -45,7 +45,7 @@ export function extractAffordances(className, bottomLines = []) {
     className !== 'waiting_question' &&
     className !== 'waiting_trust_or_auth'
   ) {
-    if (className === 'working_generating' || className === 'working_tool' || className === 'working_post_hook') {
+    if (className === 'working' || className === 'working_post_hook') {
       return [
         {
           label: 'Interrupt (Esc)',
@@ -197,15 +197,8 @@ export function labelFrameDeterministic(frame, idx = 0) {
     ) {
       className = 'waiting_permission';
       ambiguous = true;
-    } else if (
-      frame.hook?.tool_name ||
-      /● Bash|● Read|● Write|• Running|Running command|Executing tool|⎿|Reading file|Editing file|◆ Bash|◆ ReadFile|◈ Running command|◈ Viewing file/i.test(
-        withoutTips
-      )
-    ) {
-      className = 'working_tool';
     } else {
-      className = 'working_generating';
+      className = 'working';
     }
   } else {
     // hookState === null (un-hooked cold boot, trust/auth, or error)
@@ -258,8 +251,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
 
 const SURFACE_CLASS_CRITERIA = {
   idle_ready: 'Harness is at its idle prompt and ready to accept input or queued sends.',
-  working_generating: 'Model is thinking, planning, or streaming a text reply.',
-  working_tool: 'Harness is actively executing a command, file edit, or tool step.',
+  working: 'Harness is at work on the turn: thinking, writing a reply, or running a command, file edit, tool or sub-agent.',
   working_post_hook: 'Turn Stop hook has fired, but harness is still running a post-turn /goal evaluation check.',
   waiting_permission: 'Harness is blocked on a tool, command, or file permission approval prompt.',
   waiting_question: 'Harness is waiting on an interactive clarifying question or multiple-choice selection.',
@@ -453,7 +445,7 @@ export async function refineConvWithTeacher(row, teacher) {
 
 /** Tier 3 (`contrastive_synthetic`) for Head 1:
  *  Pairs `waiting_permission`, `waiting_question`, `waiting_trust_or_auth`, `error_or_limit`,
- *  and `idle_ready` frames with `working_tool` negatives where the exact prompt text appears
+ *  and `idle_ready` frames with `working` negatives where the exact prompt text appears
  *  inside file/diff/tool output while the bottom chrome and hook_state indicate active tool execution.
  */
 export function generateSurfaceContrastiveNegatives(labeledRows) {
@@ -515,14 +507,14 @@ export function generateSurfaceContrastiveNegatives(labeledRows) {
       },
     };
 
-    const wtIdx = SURFACE_CLASSES.indexOf('working_tool');
+    const wtIdx = SURFACE_CLASSES.indexOf('working');
     negatives.push({
       class_index: wtIdx,
-      class_name: 'working_tool',
+      class_name: 'working',
       scenario_id: pos.scenario_id,
       pair_id: pairId,
       label_source: 'contrastive_synthetic',
-      affordances: extractAffordances('working_tool', embeddedLines),
+      affordances: extractAffordances('working', embeddedLines),
       frame: negFrame,
     });
   }
@@ -882,9 +874,9 @@ export function buildCanonicalSyntheticCorpus() {
         ],
       },
     },
-    // 1: working_generating
+    // 1: working (writing)
     {
-      className: 'working_generating',
+      className: 'working',
       scenario: 'mid_turn_interrupt',
       hookState: 'working',
       lastHook: 'UserPromptSubmit',
@@ -920,9 +912,9 @@ export function buildCanonicalSyntheticCorpus() {
         ],
       },
     },
-    // 2: working_tool
+    // 2: working (a tool)
     {
-      className: 'working_tool',
+      className: 'working',
       scenario: 'tool_bash_ok',
       hookState: 'working',
       lastHook: 'PreToolUse',

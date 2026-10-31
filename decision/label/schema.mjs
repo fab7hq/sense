@@ -14,8 +14,7 @@ export const VALID_HOOK_STATES = new Set(['ready', 'working', 'waiting', 'turn_e
 
 export const SURFACE_CLASSES = [
   'idle_ready',
-  'working_generating',
-  'working_tool',
+  'working',
   'working_post_hook',
   'waiting_permission',
   'waiting_question',

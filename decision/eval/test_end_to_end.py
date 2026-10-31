@@ -69,7 +69,7 @@ def test_every_head_carries_its_questions_and_calibration_as_data(built):
     manifest = json.loads((built[0] / "manifest.json").read_text())
     assert manifest["schema"] == "fab7.sense.decision/1" and manifest["normalizer"] == "fab7.sense.decision.normalize/2"
     heads = {h["name"]: h for h in manifest["heads"]}
-    assert len(heads["surface"]["questions"]) == 8 and "unsure_below" in heads["surface"]
+    assert len(heads["surface"]["questions"]) == 7 and "unsure_below" in heads["surface"]
     assert len(heads["ask_task"]["thresholds"]) == 9
     assert {"temperature", "threshold", "convention"} <= set(heads["rule_relevance"])
     assert {"temperature", "flag_below", "question_template"} <= set(heads["recall_net"])
@@ -110,6 +110,6 @@ def test_verify_catches_a_golden_logit_off_by_more_than_1e_4(built, tmp_path):
 def test_the_report_reads_every_head_as_weft_does(built):
     bundle_dir, jobs = built
     report = decision_report(bundle_dir, jobs)
-    assert report["rows_per_call"] == {"screen": 8, "entry": 5, "ask": 17, "window": 1}
+    assert report["rows_per_call"] == {"screen": 7, "entry": 5, "ask": 17, "window": 1}
     assert 0 <= report["surface"]["accuracy"] <= 1 and 0 <= report["ask"]["rule_jaccard"] <= 1
     assert report["recall_net"]["windows"] == 4 and report["cpu_latency_ms"]["screen"]["p50"] > 0

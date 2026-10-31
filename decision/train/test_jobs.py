@@ -58,7 +58,7 @@ def test_a_window_is_asked_whether_it_does_its_requirement():
 def test_rows_fit_256_tokens_and_paraphrases_vary_only_in_training():
     [example] = screen_examples([{"frame": {**FRAME, "screen": {"bottom_lines": ["x " * 300]}}, "class_name": "idle_ready"}])
     canonical = example_rows(TOKENIZER, example)
-    assert len(canonical) == 8 and all(len(r) <= 256 for r in canonical)
+    assert len(canonical) == 7 and all(len(r) <= 256 for r in canonical)
     varied = {tuple(map(tuple, example_rows(TOKENIZER, example, random.Random(seed)))) for seed in range(20)}
     assert len(varied) > 1
 
@@ -79,7 +79,7 @@ def test_a_screen_rows_label_differently_takes_its_checked_label_and_stays_out_u
     working = {**FRAME, "hook": {"hook_state": "working", "last_hook": "UserPromptSubmit"}}
     ready = {**FRAME, "hook": {"hook_state": "ready", "last_hook": "SessionStart"}}
     other = {**FRAME, "screen": {"bottom_lines": ["> "]}}
-    rows = [{"frame": working, "class_name": "working_generating", "label_source": "hook_exact"},
+    rows = [{"frame": working, "class_name": "working", "label_source": "hook_exact"},
             {"frame": ready, "class_name": "idle_ready", "label_source": "hook_exact"},
             {"frame": other, "class_name": "idle_ready", "label_source": "hook_exact"}]
     assert list(screen_label_conflicts(rows)) == [decision_screen_text(FRAME)]

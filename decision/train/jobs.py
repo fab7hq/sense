@@ -25,8 +25,10 @@ from decision.train.normalize import decision_entry_text, decision_screen_text
 # Worded from the class meanings in spec/labels.md.
 SURFACE_QUESTIONS: dict[str, list[str]] = {
     "idle_ready": ["the agent is at its idle prompt, ready for the next message", "the prompt is empty and waits for input"],
-    "working_generating": ["the agent is thinking or writing a reply", "a reply is being generated"],
-    "working_tool": ["the agent is running a command, editing a file or running a subagent", "a tool or command is in progress"],
+    "working": [
+        "the agent is at work: thinking, writing a reply, running a command, editing a file or running a subagent",
+        "the turn is in progress",
+    ],
     "working_post_hook": [
         "the turn ended but the agent still runs a follow-up check, such as a goal or summary check",
         "after the turn's hook, a check is still running",

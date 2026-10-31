@@ -67,8 +67,8 @@ test('labelFrameDeterministic and generateSurfaceContrastiveNegatives produce va
   const negatives = generateSurfaceContrastiveNegatives([labeled]);
   assert.ok(negatives.length >= 1, 'must generate contrastive negative for waiting_permission');
   const neg = negatives[0];
-  assert.equal(neg.class_name, 'working_tool');
-  assert.equal(neg.class_index, SURFACE_CLASSES.indexOf('working_tool'));
+  assert.equal(neg.class_name, 'working');
+  assert.equal(neg.class_index, SURFACE_CLASSES.indexOf('working'));
   assert.equal(neg.label_source, 'contrastive_synthetic');
   assert.ok(neg.pair_id, 'contrastive negative must have pair_id');
   assert.equal(neg.pair_id, labeled.pair_id, 'positive and negative must share pair_id');
@@ -146,7 +146,7 @@ test('runTeacherPipeline produces balanced dataset/labeled_surface.jsonl and dat
     assert.deepEqual(validateLabeledSurfaceRow(r), []);
     surfaceClassesSeen.add(r.class_index);
   }
-  assert.equal(surfaceClassesSeen.size, 8, 'all 8 SurfaceState classes must be represented');
+  assert.equal(surfaceClassesSeen.size, SURFACE_CLASSES.length, 'every SurfaceState class must be represented');
 
   const convClassesSeen = new Set();
   for (const r of convRows) {
@@ -190,7 +190,7 @@ test('variantIndex keeps held-out splits on their own variants', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => variantIndex(i, 5)), [0, 1, 2, 0, 3, 4]);
 });
 
-test('canonical corpus has 5 distinct variants for every class and harness', () => {
+test("canonical corpus has 5 distinct variants for every class and harness, 10 for working", () => {
   const {surfaceFrames, convRows} = buildCanonicalSyntheticCorpus();
   const distinct = (rows, keyOf, contentOf) => {
     const m = new Map();
@@ -202,7 +202,8 @@ test('canonical corpus has 5 distinct variants for every class and harness', () 
   };
   const surf = distinct(surfaceFrames, surfaceKey, surfaceContent);
   assert.equal(surf.size, SURFACE_CLASSES.length * 4);
-  for (const [key, set] of surf) assert.equal(set.size, 5, `surface ${key} has ${set.size} variants`);
+  // `working` holds two templates (writing, a tool), merged in 0.1.1.
+  for (const [key, set] of surf) assert.equal(set.size, key.endsWith("|working") ? 10 : 5, `surface ${key} has ${set.size} variants`);
   const conv = distinct(convRows, convKey, convContent);
   assert.equal(conv.size, CONVERSATION_CLASSES.length * 4);
   for (const [key, set] of conv) assert.equal(set.size, 5, `conversation ${key} has ${set.size} variants`);
@@ -301,7 +302,7 @@ test('an API error on screen is the error state even while the hooks still say w
   assert.equal(labelFrameDeterministic(frame(null, disconnected)).class_name, 'error_or_limit');
   const claude = ['❯ Reply with ok.', "● There's an issue with the selected model (hostlab-missing:0b). It may", '  not exist or you may not have access to it. Run /model to pick a', '❯ '];
   assert.equal(labelFrameDeterministic(frame('working', claude)).class_name, 'error_or_limit');
-  assert.equal(labelFrameDeterministic(frame('working', ['• Running grep "not found" src/', '  └ 3 matches'])).class_name, 'working_tool');
+  assert.equal(labelFrameDeterministic(frame('working', ['• Running grep "not found" src/', '  └ 3 matches'])).class_name, 'working');
 });
 
 test('a first-run setup screen waits on the person, like a trust prompt', () => {
@@ -346,9 +347,9 @@ test('a question tool on the hook is a question, and a tip line is not tool outp
   const picker = {harness: 'claude-code', scenario: 'goal_check', hook: {hook_state: 'waiting', last_hook: 'PermissionRequest', tool_name: 'AskUserQuestion'}, screen: {bottom_lines: ['Pick one?', '❯ 1. [ ] A', '  2. [ ] B', 'Enter to select · ↑/↓ to navigate · Esc to cancel']}};
   assert.equal(labelFrameDeterministic(picker).class_name, 'waiting_question');
   const thinking = {harness: 'claude-code', scenario: 'plain_short_turn', hook: {hook_state: 'working', last_hook: 'UserPromptSubmit'}, screen: {bottom_lines: ['✽ Stewing… (1m 17s)', "  ⎿  Tip: Use /btw to ask a quick side question without interrupting Claude's current work", '❯ ', '  ⏸ manual mode on · esc to interrupt']}};
-  assert.equal(labelFrameDeterministic(thinking).class_name, 'working_generating');
+  assert.equal(labelFrameDeterministic(thinking).class_name, 'working');
   const explore = {...thinking, hook: {hook_state: 'working', last_hook: 'PreToolUse', tool_name: 'Agent'}};
-  assert.equal(labelFrameDeterministic(explore).class_name, 'working_tool');
+  assert.equal(labelFrameDeterministic(explore).class_name, 'working');
 });
 
 test('a row Jev was unsure about keeps its own label and source, with Jev\'s answer beside it', async () => {
@@ -411,7 +412,7 @@ test('a frame after the interrupt key that still shows work, or before it, keeps
   const idle = ['Interrupted · What should Antigravity CLI do instead?', rule, '>', rule, '? for shortcuts'];
   for (const [harness, lines] of [['antigravity', agyWorking], ['grok', grokWaiting]]) {
     const row = labelFrameDeterministic(frame(harness, 1, lines));
-    assert.equal(row.class_name, 'working_generating');
+    assert.equal(row.class_name, 'working');
     assert.equal(row.label_source, 'hook_exact');
   }
   assert.equal(labelFrameDeterministic(frame('antigravity', 0, idle)).label_source, 'hook_exact', 'before the interrupt key');
@@ -450,4 +451,3 @@ test('the LLM reader is the local Qwen on Ollama: the screen alone, structured o
   assert.equal(turns, 1);
   assert.deepEqual([teacher.inputTokens, teacher.outputTokens, teacher.calls], [700, 20, 1]);
 });
-

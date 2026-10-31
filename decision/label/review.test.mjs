@@ -13,7 +13,7 @@ test('each text is read once, from its text alone, and every answer is handed on
   const fetchFn = async (_url, init) => {
     const {state} = JSON.parse(init.body);
     states.push(state);
-    const choice = state.startsWith('grok') ? 'idle_ready' : 'working_generating';
+    const choice = state.startsWith('grok') ? 'idle_ready' : 'working';
     return {ok: true, json: async () => ({answers: {class_name: {type: 'choice', choice, confidence: 0.9}}, usage: {input_tokens: 100}})};
   };
   const got = [];
@@ -22,7 +22,7 @@ test('each text is read once, from its text alone, and every answer is handed on
   assert.deepEqual(states.sort(), texts.map(t => t.text).sort());
   assert.deepEqual(got.sort((x, y) => x.text_sha256.localeCompare(y.text_sha256)), [
     {text_sha256: 'a', source: 'teacher_jev', model: 'jev-latest', choice: 'idle_ready', confidence: 0.9},
-    {text_sha256: 'b', source: 'teacher_jev', model: 'jev-latest', choice: 'working_generating', confidence: 0.9},
+    {text_sha256: 'b', source: 'teacher_jev', model: 'jev-latest', choice: 'working', confidence: 0.9},
   ]);
   assert.deepEqual([teacher.calls, teacher.inputTokens], [2, 200]);
 });
