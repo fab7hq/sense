@@ -268,18 +268,14 @@ test('a teacher answer that is no class is counted as a failure, and the row sta
   assert.equal(teacher.failures.byCause['not a class'], 1);
 });
 
-test('the local stand-in asks Ollama the same question and answers as Jev does, for free', async () => {
-  const calls = [];
-  const fetchFn = async (url, init) => {
-    calls.push({url, body: JSON.parse(init.body)});
-    return {ok: true, json: async () => ({message: {content: JSON.stringify({choice: 'waiting_permission', confidence: 0.7})}, prompt_eval_count: 410})};
-  };
+test('the local stand-in asks Ollama the same System One question as Jev, without a key, for free', async () => {
+  const {calls, fetchFn} = stubFetch({type: 'choice', choice: 'waiting_permission', confidence: 0.7}, 410);
   const teacher = localTeacher({fetchFn});
   const row = await refineWithTeacher(AMBIGUOUS, teacher);
-  assert.equal(calls[0].url, 'http://127.0.0.1:11434/api/chat');
+  assert.equal(calls[0].url, 'http://127.0.0.1:11434/v1/systemone');
   assert.equal(calls[0].body.model, 'clef-flash:latest');
-  assert.deepEqual(calls[0].body.format.properties.choice.enum, SURFACE_CLASSES);
-  assert.ok(!calls[0].body.messages[0].content.includes('PermissionRequest'));
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+  assert.deepEqual(Object.keys(calls[0].body.questions.class_name.criteria), SURFACE_CLASSES);
   assert.deepEqual(row.teacher, {source: 'teacher_local', choice: 'waiting_permission', confidence: 0.7});
   assert.equal(row.label_source, 'hook_exact');
   assert.equal(teacher.inputTokens, 410);

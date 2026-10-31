@@ -271,9 +271,11 @@ const JEV_USD_PER_INPUT_TOKEN = 0.042 / 1e6;
 
 /** Tier 2 (`teacher_jev`): TypeSafe's Jev reviews ambiguous rows (the owner, 2026-10-26: "use jev instead for gold
  *  dataset"). It counts the input tokens it is billed for and stops asking once `budgetUsd` is spent. */
-export function jevTeacher({apiKey = process.env.TYPESAFE_API_KEY, fetchFn = fetch, model = 'jev-latest', budgetUsd = 1.0} = {}) {
+export function jevTeacher({
+  apiKey = process.env.TYPESAFE_API_KEY, fetchFn = fetch, model = 'jev-latest', budgetUsd = 1.0, url = 'https://api.typesafe.ai/v1/systemone',
+} = {}) {
   return {
-    url: 'https://api.typesafe.ai/v1/systemone',
+    url,
     model,
     headers: {'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`},
     fetchFn,
@@ -348,39 +350,13 @@ export async function refineWithTeacher(row, teacher) {
   return {...row, teacher: {source: teacher.source, choice: chosen, confidence: Number(ans?.confidence ?? 0)}};
 }
 
-/** A stand-in for Jev on the Mac's Ollama, answering the same Choice questions through the same path, for free:
- *  a run is checked on it before Jev is paid for. */
+/** A stand-in for Jev on the Mac's Ollama, which serves the same System One API: the same questions through the
+ *  same path, for free. A run is checked on it before Jev is paid for. */
 export function localTeacher({model = 'clef-flash:latest', baseUrl = 'http://127.0.0.1:11434', fetchFn = fetch} = {}) {
-  const ollama = async (_url, init) => {
-    const {state, questions} = JSON.parse(init.body);
-    const {instructions, criteria} = questions.class_name;
-    const options = Object.entries(criteria).map(([c, d]) => `- ${c}: ${d}`).join('\n');
-    const res = await fetchFn(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      signal: init.signal,
-      body: JSON.stringify({
-        model,
-        stream: false,
-        options: {temperature: 0},
-        format: {type: 'object', properties: {choice: {type: 'string', enum: Object.keys(criteria)}, confidence: {type: 'number'}}, required: ['choice', 'confidence']},
-        messages: [{role: 'user', content: `${instructions}\nOptions:\n${options}\nAnswer with the option and your confidence from 0 to 1.\n\n${state}`}],
-      }),
-    });
-    if (!res.ok) return res;
-    const data = await res.json();
-    const answer = JSON.parse(data.message?.content ?? '{}');
-    return {ok: true, json: async () => ({answers: {class_name: {type: 'choice', ...answer}}, usage: {input_tokens: data.prompt_eval_count ?? 0}})};
-  };
   return {
-    url: `${baseUrl}/api/chat`,
-    model,
-    headers: {},
-    fetchFn: ollama,
+    ...jevTeacher({model, fetchFn, url: `${baseUrl}/v1/systemone`, budgetUsd: Infinity}),
+    headers: {'Content-Type': 'application/json'},
     source: 'teacher_local',
-    budgetUsd: Infinity,
-    inputTokens: 0,
-    failures: {count: 0, byCause: {}, first: null},
     spentUsd() {
       return 0;
     },
