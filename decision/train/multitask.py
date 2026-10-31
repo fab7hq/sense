@@ -44,7 +44,7 @@ from decision.train.asks import (
     training_rows,
 )
 from decision.train.calibrate import THRESHOLDS, mean_jaccard, sigmoid
-from decision.train.jobs import choice_loss, entry_examples, example_rows, screen_examples, screens_with_one_label, window_examples
+from decision.train.jobs import choice_loss, entry_examples, example_rows, screen_examples, screens_with_checked_labels, window_examples
 from decision.train.rules import CONVENTION_RULE_IDS, PRACTICES, convention_rules, load_rules, proposal_scores, rule_rows
 from decision.train.base import select_device
 
@@ -344,6 +344,12 @@ def missing_jobs(by_job: dict[str, list[Any]], jobs: list[str]) -> list[str]:
     return [job for job in jobs if not by_job.get(job)]
 
 
+def checked_screens(labels: Path) -> dict[str, str]:
+    """The checked label of each screen text rows label differently, by the text's digest, from the private folder."""
+    path = labels / "checked_screen.jsonl"
+    return {r["text_sha256"]: r["class_name"] for r in read_jsonl(path)} if path.exists() else {}
+
+
 def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -> dict[str, list[Any]]:
     """Each job's examples of one split (`train`, `calibration` or `test`); scoring reads real Asks only."""
     by_job: dict[str, list[Any]] = {}
@@ -358,7 +364,7 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
             rules_of.setdefault(p["ask"], []).append({"rule": p["rule"], "question": whens[p["rule"]], "relevant": p["relevant"]})
         by_job["ask"] = [{**r, "rules": rules_of.get(r["id"], [])} for r in in_split(asks) if split == "train" or is_real(r)]
     if "surface" in jobs:
-        rows = screens_with_one_label(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"))
+        rows, _ = screens_with_checked_labels(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"), checked_screens(labels))
         by_job["surface"] = screen_examples([r for r in rows if scenario_split_bucket(r["scenario_id"]) == bucket])
     if "conversation" in jobs:
         rows = read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl")

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** A teacher reads every HostLab screen in a labelled dataset from the screen alone, and its answer is kept beside
  *  each row's own label. Every row where the two differ goes to `disagreements.jsonl` for the person who labels the
- *  gold set; nothing is resolved here.
+ *  gold set; nothing is resolved here. `python -m decision.label.conflicts` adds the screens rows label differently
+ *  to the same file.
  *
  *    node decision/label/review.mjs <dataset-dir> <out-dir> [--teacher local|jev] [--limit N] [--budget USD] [--at-once K]
  *
@@ -33,7 +34,7 @@ export function estimateUsd(rows) {
 export function disagreement(row) {
   const f = row.frame;
   return {
-    run_id: f.run_id, harness: f.harness, scenario: f.scenario, step_index: f.step_index, trigger: f.trigger,
+    kind: 'teacher', run_id: f.run_id, harness: f.harness, scenario: f.scenario, step_index: f.step_index, trigger: f.trigger,
     screen: screenOnlyText(f), rule: row.class_name, rule_source: row.label_source,
     teacher: row.teacher.choice, teacher_source: row.teacher.source, confidence: row.teacher.confidence,
   };
@@ -99,7 +100,12 @@ async function main() {
   const disagreements = reviewed.filter(r => r.teacher && r.teacher.choice !== r.class_name).map(disagreement);
   const write = (name, rows) => fs.writeFileSync(path.join(outDir, name), rows.map(r => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''));
   write('labeled_surface.jsonl', merged);
-  write('disagreements.jsonl', disagreements);
+  // The screens rows label differently (`decision.label.conflicts`) stay; the teacher's lines are this run's.
+  const listed = path.join(outDir, 'disagreements.jsonl');
+  const sameScreen = fs.existsSync(listed)
+    ? fs.readFileSync(listed, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(r => r.kind === 'same_screen')
+    : [];
+  write('disagreements.jsonl', [...disagreements, ...sameScreen]);
   const answered = reviewed.filter(r => r.teacher).length;
   const summary = {
     teacher: teacher.source, model: teacher.model, screens: picked.length, answered,

@@ -15,7 +15,9 @@ from decision.train.jobs import (
     entry_examples,
     example_rows,
     screen_examples,
-    screens_with_one_label,
+    screen_digest,
+    screen_label_conflicts,
+    screens_with_checked_labels,
     window_examples,
 )
 from decision.train.normalize import decision_screen_text
@@ -73,11 +75,16 @@ def test_a_requirement_too_long_for_a_row_is_cut_so_the_row_still_fits():
     assert len(row) == 256
 
 
-def test_a_screen_two_rows_label_differently_is_left_out_whatever_their_hooks():
+def test_a_screen_rows_label_differently_takes_its_checked_label_and_stays_out_until_then():
     working = {**FRAME, "hook": {"hook_state": "working", "last_hook": "UserPromptSubmit"}}
     ready = {**FRAME, "hook": {"hook_state": "ready", "last_hook": "SessionStart"}}
     other = {**FRAME, "screen": {"bottom_lines": ["> "]}}
-    rows = [{"frame": working, "class_name": "working_generating"}, {"frame": ready, "class_name": "idle_ready"},
-            {"frame": ready, "class_name": "idle_ready"}, {"frame": other, "class_name": "idle_ready"}]
-    assert screens_with_one_label(rows) == [rows[3]]
-    assert screens_with_one_label(rows[1:]) == rows[1:]
+    rows = [{"frame": working, "class_name": "working_generating", "label_source": "hook_exact"},
+            {"frame": ready, "class_name": "idle_ready", "label_source": "hook_exact"},
+            {"frame": other, "class_name": "idle_ready", "label_source": "hook_exact"}]
+    assert list(screen_label_conflicts(rows)) == [decision_screen_text(FRAME)]
+    assert screens_with_checked_labels(rows, {}) == ([rows[2]], 2)
+    checked = {screen_digest(decision_screen_text(FRAME)): "waiting_permission"}
+    kept, waiting = screens_with_checked_labels(rows, checked)
+    assert waiting == 0
+    assert [(r["class_name"], r["label_source"]) for r in kept] == [("waiting_permission", "checked")] * 2 + [("idle_ready", "hook_exact")]

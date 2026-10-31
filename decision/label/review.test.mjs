@@ -28,7 +28,7 @@ test('each screen gets the teacher reading beside its own label, and the rows th
   assert.equal(differ.length, 1);
   assert.deepEqual(
     {...differ[0], screen: undefined},
-    {run_id: 'r1', harness: 'antigravity', scenario: 'mid_turn_interrupt', step_index: 1, trigger: 'settled', screen: undefined,
+    {kind: 'teacher', run_id: 'r1', harness: 'antigravity', scenario: 'mid_turn_interrupt', step_index: 1, trigger: 'settled', screen: undefined,
      rule: 'idle_ready', rule_source: 'hook_exact', teacher: 'working_generating', teacher_source: 'teacher_jev', confidence: 0.8},
   );
   assert.ok(!differ[0].screen.includes('PreInvocation'));

@@ -10,6 +10,8 @@ so the model learns what a question means rather than its words. The Ask's own q
 """
 from __future__ import annotations
 
+import hashlib
+
 import random
 from typing import Any
 
@@ -76,14 +78,33 @@ def first_tokens(tokenizer: Tokenizer, text: str, n: int) -> str:
     return text if len(offsets) <= n else text[: offsets[n - 1][1]]
 
 
-def screens_with_one_label(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The screen rows whose text, as the model reads it, no other row labels differently. The labels come from the
-    hooks, and a hook can lag the screen: the same screen then carries two labels the model cannot tell apart."""
-    labels: dict[str, set[str]] = {}
-    texts = [decision_screen_text(r["frame"]) for r in rows]
-    for text, r in zip(texts, rows):
-        labels.setdefault(text, set()).add(r["class_name"])
-    return [r for text, r in zip(texts, rows) if len(labels[text]) == 1]
+def screen_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def screen_label_conflicts(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The screen texts, as the model reads them, that rows label differently, each with its rows. The labels come
+    from the hooks, and a hook can lag the screen: the same screen then carries two labels."""
+    by_text: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_text.setdefault(decision_screen_text(r["frame"]), []).append(r)
+    return {t: rs for t, rs in by_text.items() if len({r["class_name"] for r in rs}) > 1}
+
+
+def screens_with_checked_labels(rows: list[dict[str, Any]], checked: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
+    """The screen rows training takes: a text rows label differently takes its checked label (`checked`: text digest to
+    class), and stays out until it has one. Also returns how many rows stay out."""
+    conflicts = screen_label_conflicts(rows)
+    out, waiting = [], 0
+    for r in rows:
+        text = decision_screen_text(r["frame"])
+        if text not in conflicts:
+            out.append(r)
+        elif screen_digest(text) in checked:
+            out.append({**r, "class_name": checked[screen_digest(text)], "label_source": "checked"})
+        else:
+            waiting += 1
+    return out, waiting
 
 
 def screen_examples(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

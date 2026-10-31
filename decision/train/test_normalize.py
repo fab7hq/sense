@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tokenizers import Tokenizer
 
-from decision.train.jobs import screens_with_one_label
+from decision.train.jobs import screens_with_checked_labels
 from decision.train.normalize import decision_entry_text, decision_screen_text, decision_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,10 +63,10 @@ def test_a_screen_carries_no_hook():
 
 def test_no_screen_text_the_model_is_taught_carries_two_labels():
     rows = [json.loads(l) for l in (ROOT / "dataset" / "labeled_surface.jsonl").read_text().splitlines() if l.strip()]
-    taught = screens_with_one_label(rows)
+    taught, waiting = screens_with_checked_labels(rows, {})
     labels: dict[str, set[str]] = {}
     for r in taught:
         labels.setdefault(decision_screen_text(r["frame"]), set()).add(r["class_name"])
     assert [t for t, classes in labels.items() if len(classes) > 1] == []
-    # Where a hook lags the screen, both rows go; they stay a small share.
-    assert len(rows) - len(taught) <= 0.03 * len(rows)
+    # Where a hook lags the screen, the text waits for a checked label; those stay a small share.
+    assert waiting == len(rows) - len(taught) <= 0.03 * len(rows)
