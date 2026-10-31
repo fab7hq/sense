@@ -4,6 +4,7 @@ from pathlib import Path
 
 from tokenizers import Tokenizer
 
+from decision.train.jobs import screens_with_one_label
 from decision.train.normalize import decision_entry_text, decision_screen_text, decision_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,10 +42,10 @@ FRAME = {
 
 def test_a_screen_reads_as_plain_words_then_its_lines():
     assert decision_screen_text(FRAME) == (
-        "claude-code, hook turn ended, cursor 2 4, quiet 1 ↵ ● ok ↵ * Evaluating goal completion... (<TIME> · esc to interrupt) ↵ ❯ "
+        "claude-code, cursor 2 4, quiet 1 ↵ ● ok ↵ * Evaluating goal completion... (<TIME> · esc to interrupt) ↵ ❯ "
     )
     alt = {**FRAME, "pty": {**FRAME["pty"], "alt_screen": True}}
-    assert decision_screen_text(alt).startswith("claude-code, hook turn ended, alternate screen, cursor 2 4, quiet 1 ↵ ")
+    assert decision_screen_text(alt).startswith("claude-code, alternate screen, cursor 2 4, quiet 1 ↵ ")
 
 
 def test_a_transcript_entry_reads_as_its_harness_and_kind_then_its_text():
@@ -52,17 +53,20 @@ def test_a_transcript_entry_reads_as_its_harness_and_kind_then_its_text():
     assert out == "antigravity, tool response ↵ The command exited with code 1. ↵ error"
 
 
-def test_a_screen_says_which_hook_fired_last():
+def test_a_screen_carries_no_hook():
     after_tool = {**FRAME, "hook": {"hook_state": "working", "last_hook": "PostToolUse"}}
     after_prompt = {**FRAME, "hook": {"hook_state": "working", "last_hook": "UserPromptSubmit"}}
-    assert decision_screen_text(after_tool).startswith("claude-code, hook working, last hook post tool use, cursor 2 4, quiet 1 ↵ ")
-    assert decision_screen_text(after_tool) != decision_screen_text(after_prompt)
-    assert ", last hook" not in decision_screen_text(FRAME)
+    no_hook = {k: v for k, v in FRAME.items() if k != "hook"}
+    assert decision_screen_text(after_tool) == decision_screen_text(after_prompt) == decision_screen_text(no_hook) == decision_screen_text(FRAME)
+    assert "hook" not in decision_screen_text(after_tool)
 
 
-def test_no_screen_text_carries_two_labels():
+def test_no_screen_text_the_model_is_taught_carries_two_labels():
     rows = [json.loads(l) for l in (ROOT / "dataset" / "labeled_surface.jsonl").read_text().splitlines() if l.strip()]
+    taught = screens_with_one_label(rows)
     labels: dict[str, set[str]] = {}
-    for r in rows:
+    for r in taught:
         labels.setdefault(decision_screen_text(r["frame"]), set()).add(r["class_name"])
     assert [t for t, classes in labels.items() if len(classes) > 1] == []
+    # Where a hook lags the screen, both rows go; they stay a small share.
+    assert len(rows) - len(taught) <= 0.03 * len(rows)

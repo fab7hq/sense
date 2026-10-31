@@ -1,9 +1,9 @@
-"""Text as the decision model reads it (spec/bundle.md §4, `fab7.sense.decision.normalize/1`).
+"""Text as the decision model reads it (spec/bundle.md §4, `fab7.sense.decision.normalize/2`).
 
 Weft builds the same strings before tokenizing; the bundle's golden normalizing vectors check it.
 
-A screen: its facts in words, then its last lines, cleaned:
-  claude-code, hook working, last hook post tool use, cursor 2 4, quiet 1 ↵ <line> ↵ ...
+A screen: its facts in words, then its last lines, cleaned. No hook is a fact: the model reads the screen alone.
+  claude-code, cursor 2 4, quiet 1 ↵ <line> ↵ ...
 A transcript entry: its harness and kind, then its text:
   codex, function call output ↵ <text>
 """
@@ -14,9 +14,6 @@ from typing import Any
 
 
 VALID_HARNESSES = {"claude-code", "codex", "grok", "antigravity", "unknown"}
-
-
-VALID_HOOK_STATES = {"ready", "working", "waiting", "turn_ended", "ended", "none"}
 
 
 BRAILLE_SPINNER_RE = re.compile(r"[\u2800-\u28ff]")
@@ -65,10 +62,8 @@ def normalize_terminal_line(line: str) -> str:
 
 
 def surface_fields(frame: dict[str, Any], max_bottom_lines: int = 15) -> dict[str, Any]:
-    """What a screen frame says: the harness, hook state, alternate screen, cursor, quiet bucket and its last lines."""
+    """What a screen frame says: the harness, alternate screen, cursor, quiet bucket and its last lines."""
     raw_harness = str(frame.get("harness") or "unknown")
-    hook_obj = frame.get("hook") or {}
-    raw_hook = hook_obj.get("hook_state")
     pty_obj = frame.get("pty") or {}
     dims_obj = frame.get("dims") or {}
     rows = int(dims_obj.get("rows", 40))
@@ -78,8 +73,6 @@ def surface_fields(frame: dict[str, Any], max_bottom_lines: int = 15) -> dict[st
     raw_lines = [str(x) for x in (screen_obj.get("bottom_lines") or []) if str(x).strip() != ""]
     return {
         "harness": raw_harness if raw_harness in VALID_HARNESSES else "unknown",
-        "hook": str(raw_hook) if raw_hook in VALID_HOOK_STATES else "none",
-        "last_hook": str(hook_obj.get("last_hook") or ""),
         "alt": bool(pty_obj.get("alt_screen")),
         "row_from_bottom": max(0, min(40, (rows - 1) - cursor_row)),
         "col": max(0, int(cursor_obj.get("col", 0))),
@@ -119,6 +112,10 @@ DECISION_TEXT_REPLACEMENTS: dict[str, str] = {
     "µ": "u",
     "⌫": "[backspace]",
     "⏵": ">",
+    # Grok's task list marks a running task with these dots, and a local model writes a full-width bar.
+    "⁙": "*",
+    "⸬": "*",
+    "｜": "|",
     # A broken character from the terminal capture carries nothing to read.
     "\ufffd": "",
     "": "[branch]",
@@ -130,19 +127,11 @@ def decision_text(text: str) -> str:
     return "".join(DECISION_TEXT_REPLACEMENTS.get(ch, ch) for ch in text)
 
 
-def spaced_words(name: str) -> str:
-    """A hook event's name in lower-case words: `PostToolUse` becomes `post tool use`."""
-    return re.sub(r"(?<!^)(?=[A-Z])", " ", name).lower()
-
-
 def decision_screen_text(frame: dict[str, Any], max_bottom_lines: int = 15) -> str:
     """A screen for the decision model: its facts in plain words, which its tokenizer reads in a third of the tokens.
-    Which hook fired last is one of them: the same screen is a tool running after `PostToolUse` and a reply being
-    written after `UserPromptSubmit`."""
+    The hooks are not among them: Weft weighs the hooks against what the model reads on the screen."""
     f = surface_fields(frame, max_bottom_lines)
-    facts = [f["harness"], f"hook {f['hook'].replace('_', ' ')}"]
-    if f["last_hook"]:
-        facts.append(f"last hook {spaced_words(f['last_hook'])}")
+    facts = [f["harness"]]
     if f["alt"]:
         facts.append("alternate screen")
     facts += [f"cursor {f['row_from_bottom']} {f['col']}", f"quiet {f['quiet']}"]

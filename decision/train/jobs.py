@@ -76,6 +76,16 @@ def first_tokens(tokenizer: Tokenizer, text: str, n: int) -> str:
     return text if len(offsets) <= n else text[: offsets[n - 1][1]]
 
 
+def screens_with_one_label(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The screen rows whose text, as the model reads it, no other row labels differently. The labels come from the
+    hooks, and a hook can lag the screen: the same screen then carries two labels the model cannot tell apart."""
+    labels: dict[str, set[str]] = {}
+    texts = [decision_screen_text(r["frame"]) for r in rows]
+    for text, r in zip(texts, rows):
+        labels.setdefault(text, set()).add(r["class_name"])
+    return [r for text, r in zip(texts, rows) if len(labels[text]) == 1]
+
+
 def screen_examples(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [choice_example("surface", decision_screen_text(r["frame"]), SURFACE_QUESTIONS, r["class_name"]) for r in rows]
 

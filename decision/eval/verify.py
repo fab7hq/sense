@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from decision.eval.bundle import ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, proposed_rules, recall_answer
-from decision.train.export import sha256_file
+from decision.train.export import NORMALIZER, sha256_file
 from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_text, decision_screen_text
 
 SCHEMA = "fab7.sense.decision/1"
@@ -28,6 +28,8 @@ def file_errors(bundle_dir: Path, manifest: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: {f['path']} is missing")
         elif sha256_file(path) != f["sha256"]:
             errors.append(f"{name}: {f['path']} does not match its sha256")
+    if manifest.get("normalizer") != NORMALIZER:
+        errors.append(f"normalizer is {manifest.get('normalizer')}, not {NORMALIZER}")
     if manifest.get("normalize", {}).get("replacements") != DECISION_TEXT_REPLACEMENTS:
         errors.append("the normalizing table differs from the normalizer's")
     return errors

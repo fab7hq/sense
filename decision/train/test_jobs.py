@@ -15,6 +15,7 @@ from decision.train.jobs import (
     entry_examples,
     example_rows,
     screen_examples,
+    screens_with_one_label,
     window_examples,
 )
 from decision.train.normalize import decision_screen_text
@@ -70,3 +71,13 @@ def test_a_requirement_too_long_for_a_row_is_cut_so_the_row_still_fits():
     [example] = window_examples([{"requirement": "keep it " * 400, "window": "+ code " * 400, "explained": False}])
     [row] = example_rows(TOKENIZER, example)
     assert len(row) == 256
+
+
+def test_a_screen_two_rows_label_differently_is_left_out_whatever_their_hooks():
+    working = {**FRAME, "hook": {"hook_state": "working", "last_hook": "UserPromptSubmit"}}
+    ready = {**FRAME, "hook": {"hook_state": "ready", "last_hook": "SessionStart"}}
+    other = {**FRAME, "screen": {"bottom_lines": ["> "]}}
+    rows = [{"frame": working, "class_name": "working_generating"}, {"frame": ready, "class_name": "idle_ready"},
+            {"frame": ready, "class_name": "idle_ready"}, {"frame": other, "class_name": "idle_ready"}]
+    assert screens_with_one_label(rows) == [rows[3]]
+    assert screens_with_one_label(rows[1:]) == rows[1:]

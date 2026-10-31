@@ -67,7 +67,7 @@ def test_the_graph_answers_each_row_with_one_logit_and_nothing_else(built):
 
 def test_every_head_carries_its_questions_and_calibration_as_data(built):
     manifest = json.loads((built[0] / "manifest.json").read_text())
-    assert manifest["schema"] == "fab7.sense.decision/1" and manifest["normalizer"] == "fab7.sense.decision.normalize/1"
+    assert manifest["schema"] == "fab7.sense.decision/1" and manifest["normalizer"] == "fab7.sense.decision.normalize/2"
     heads = {h["name"]: h for h in manifest["heads"]}
     assert len(heads["surface"]["questions"]) == 8 and "unsure_below" in heads["surface"]
     assert len(heads["ask_task"]["thresholds"]) == 9
@@ -80,6 +80,14 @@ def tampered(bundle_dir: Path, tmp_path: Path, change) -> Path:
     shutil.copytree(bundle_dir, copy)
     change(copy)
     return copy
+
+
+def test_verify_refuses_a_bundle_read_by_another_normalizer(built, tmp_path):
+    def change(d):
+        m = json.loads((d / "manifest.json").read_text())
+        m["normalizer"] = "fab7.sense.decision.normalize/1"
+        (d / "manifest.json").write_text(json.dumps(m))
+    assert any("normalizer" in e for e in verify_decision_dir(tampered(built[0], tmp_path, change)))
 
 
 def test_verify_catches_a_question_changed_after_export(built, tmp_path):

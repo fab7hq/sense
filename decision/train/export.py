@@ -27,7 +27,7 @@ from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_
 from decision.train.rules import CONVENTION_RULES, PRACTICES, load_rules
 
 SCHEMA = "fab7.sense.decision/1"
-NORMALIZER = "fab7.sense.decision.normalize/1"
+NORMALIZER = "fab7.sense.decision.normalize/2"
 SCREEN_LAST_LINES = 15
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "dist" / "sense-d"
@@ -296,7 +296,7 @@ def write_manifest(out_dir: Path, version: str, base_model: str, heads: list[dic
 
 def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[str, list[Any]], frames: list[dict[str, Any]],
                            entries: list[dict[str, Any]], templates: list[dict[str, Any]], whens: dict[str, str],
-                           version: str = "0.1.0", base_model: str = "microsoft/deberta-v3-xsmall", tokenizer: Path = ASK_TOKENIZER) -> dict[str, Any]:
+                           version: str = "0.1.1", base_model: str = "microsoft/deberta-v3-xsmall", tokenizer: Path = ASK_TOKENIZER) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     export_weight_int8(LogitOnly(load_ask_model(checkpoint)), ["logit"], out_dir / "sense.int8.onnx")
     shutil.copyfile(tokenizer, out_dir / "tokenizer.json")
@@ -319,7 +319,7 @@ def main() -> None:
     parser.add_argument("checkpoint", type=Path, help="The trained model, as multitask.py --save writes it")
     parser.add_argument("labels", type=Path, help="The private labels folder")
     parser.add_argument("--out", type=Path, default=OUT_DIR)
-    parser.add_argument("--version", default="0.1.0")
+    parser.add_argument("--version", default="0.1.1")
     args = parser.parse_args()
 
     tokenizer = ask_tokenizer()
