@@ -2,6 +2,7 @@
 and the decision model is asked about each other one, its question the rule's `when` line."""
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,9 @@ import torch.nn.functional as F
 from decision.train.asks import read_jsonl
 
 ROOT = Path(__file__).resolve().parent.parent
-PRACTICES = ROOT.parent.parent / "fab7" / "products" / "ringframe" / "config" / "deltas" / "practices"
+# fab7's practice rules; a bundle that leaves the workspace carries its own copy and names it.
+PRACTICES = Path(os.environ["SENSE_PRACTICES"]) if os.environ.get("SENSE_PRACTICES") else (
+    ROOT.parent.parent / "fab7" / "products" / "ringframe" / "config" / "deltas" / "practices")
 
 
 # The rules the labelling convention decides from an Ask's task and effects: an entry's rules are on when

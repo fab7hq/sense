@@ -39,6 +39,9 @@ before the run, never during it. What each label means is in
   `verify.py`, through the same code path as the real run.
   - It must end with zero runtime errors, every failure counted with its cause.
   - It proves the mechanism, not the model.
+  - Then the bundle for the pod is unpacked outside the workspace and run there for 5 steps. Nothing
+    may come from outside it: it carries its practices (`SENSE_PRACTICES`). On 2026-10-31 the pod's
+    first check failed on a practices path that only the workspace had.
 - **b. Then the owner's approval.** Ask with:
   - the local run's outcome;
   - an estimate (about 25 min on one RTX 4090 Secure Cloud, $0.89/h);
