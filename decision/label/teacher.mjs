@@ -23,6 +23,7 @@ import {
   validateLabeledSurfaceRow,
   validateLabeledConversationRow,
 } from './schema.mjs';
+import {createLimiter} from './limit.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..');
@@ -266,48 +267,119 @@ const SURFACE_CLASS_CRITERIA = {
   error_or_limit: 'Harness stopped on a rate limit, quota cap, or API error.',
 };
 
+/** The question every screen reader answers, from the screen alone. */
+export const SURFACE_SCREEN_QUESTION = {
+  instructions: "Which state is this coding agent's terminal screen in?",
+  criteria: SURFACE_CLASS_CRITERIA,
+  classes: SURFACE_CLASSES,
+};
+
 // Jev bills input tokens only: $0.042 per million (docs.typesafe.ai/models, 2026-10-26).
 const JEV_USD_PER_INPUT_TOKEN = 0.042 / 1e6;
 
-/** Tier 2 (`teacher_jev`): TypeSafe's Jev reviews ambiguous rows (the owner, 2026-10-26: "use jev instead for gold
- *  dataset"). It counts the input tokens it is billed for and stops asking once `budgetUsd` is spent. */
+/** Tier 2 (`teacher_jev`): TypeSafe's Jev reads rows (the owner, 2026-10-26: "use jev instead for gold dataset").
+ *  It counts the input tokens it is billed for and stops asking once `budgetUsd` is spent. */
 export function jevTeacher({
   apiKey = process.env.TYPESAFE_API_KEY, fetchFn = fetch, model = 'jev-latest', budgetUsd = 1.0, url = 'https://api.typesafe.ai/v1/systemone',
+  retryDelayMs = 2000,
 } = {}) {
   return {
+    ...teacherCounts(),
     url,
     model,
     headers: {'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`},
     fetchFn,
     source: 'teacher_jev',
     budgetUsd,
-    inputTokens: 0,
-    failures: {count: 0, byCause: {}, first: null},
+    retryDelayMs,
+    async call(state, instructions, criteria, signal) {
+      const data = await postJson(this, this.url, {model: this.model, state, questions: {class_name: {type: 'choice', instructions, criteria}}}, signal);
+      return {answer: data.answers?.class_name ?? null, inputTokens: Number(data.usage?.input_tokens ?? 0), outputTokens: Number(data.usage?.output_tokens ?? 0)};
+    },
     spentUsd() {
       return this.inputTokens * JEV_USD_PER_INPUT_TOKEN;
     },
   };
 }
 
-/** One Choice question to the teacher; its answer, or null when the budget is spent or the call fails. */
+// The LLM's calls start at most this many a minute, as prefill.mjs's do.
+const llmTurn = createLimiter(Number(process.env.SENSE_LLM_PER_MINUTE || 300));
+
+/** An LLM reader (`teacher_luna`: OpenAI's GPT-6 Luna) answering the same Choice question through chat completions,
+ *  with structured output: one of the classes and a confidence. */
+export function llmTeacher({
+  apiKey = process.env.OPENAI_API_KEY, fetchFn = fetch, model = 'gpt-6-luna', baseUrl = 'https://api.openai.com/v1',
+  reasoningEffort = 'low', source = 'teacher_luna', limiter = llmTurn, retryDelayMs = 2000,
+} = {}) {
+  return {
+    ...teacherCounts(),
+    url: `${baseUrl}/chat/completions`,
+    model,
+    headers: {'Content-Type': 'application/json', ...(apiKey ? {Authorization: `Bearer ${apiKey}`} : {})},
+    fetchFn,
+    source,
+    budgetUsd: Infinity,
+    retryDelayMs,
+    async call(state, instructions, criteria, signal) {
+      await limiter();
+      const options = Object.entries(criteria).map(([c, d]) => `- ${c}: ${d}`).join('\n');
+      const schema = {
+        type: 'object', additionalProperties: false, required: ['choice', 'confidence'],
+        properties: {choice: {type: 'string', enum: Object.keys(criteria)}, confidence: {type: 'number'}},
+      };
+      const data = await postJson(this, this.url, {
+        model: this.model,
+        reasoning_effort: reasoningEffort,
+        response_format: {type: 'json_schema', json_schema: {name: 'choice', strict: true, schema}},
+        messages: [{role: 'user', content: `${instructions}\nOptions:\n${options}\nAnswer with one option and your confidence in it, from 0 to 1.\n\n${state}`}],
+      }, signal);
+      const reply = data.choices?.[0]?.message?.content ?? '';
+      const answer = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
+      return {answer, inputTokens: Number(data.usage?.prompt_tokens ?? 0), outputTokens: Number(data.usage?.completion_tokens ?? 0)};
+    },
+    spentUsd() {
+      return 0;
+    },
+  };
+}
+
+function teacherCounts() {
+  return {calls: 0, inputTokens: 0, outputTokens: 0, failures: {count: 0, byCause: {}, first: null}};
+}
+
+async function postJson(teacher, url, body, signal) {
+  const res = await teacher.fetchFn(url, {method: 'POST', headers: teacher.headers, body: JSON.stringify(body), signal});
+  if (!res.ok) {
+    const error = new Error(await res.text().catch(() => ''));
+    error.status = res.status;
+    throw error;
+  }
+  return res.json();
+}
+
+const RETRIES = 3;
+const retryable = err => err.status === 429 || err.status >= 500 || err.name === 'TimeoutError' || err.name === 'AbortError';
+
+/** One Choice question to the teacher; its answer, or null when the budget is spent or the call fails. A rate limit,
+ *  a server error or a timeout is tried again up to three times; every failure is counted with its cause. */
 export async function askTeacher(teacher, state, instructions, criteria) {
   if (teacher.spentUsd() >= teacher.budgetUsd) return null;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), teacher.timeoutMs ?? 20000);
-    const res = await teacher.fetchFn(teacher.url, {
-      method: 'POST',
-      headers: teacher.headers,
-      body: JSON.stringify({model: teacher.model, state, questions: {class_name: {type: 'choice', instructions, criteria}}}),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return failed(teacher, `HTTP ${res.status}`, await res.text().catch(() => ''));
-    const data = await res.json();
-    teacher.inputTokens += Number(data.usage?.input_tokens ?? 0);
-    return data.answers?.class_name ?? null;
-  } catch (err) {
-    return failed(teacher, err.name || 'Error', err.message);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      teacher.calls += 1;
+      const got = await teacher.call(state, instructions, criteria, AbortSignal.timeout(teacher.timeoutMs ?? 60000));
+      teacher.inputTokens += got.inputTokens;
+      teacher.outputTokens += got.outputTokens;
+      return got.answer;
+    } catch (err) {
+      const cause = err.status ? `HTTP ${err.status}` : err.name || 'Error';
+      if (retryable(err) && attempt < RETRIES) {
+        teacher.failures.retried = (teacher.failures.retried ?? 0) + 1;
+        await new Promise(resolve => setTimeout(resolve, teacher.retryDelayMs * (attempt + 1)));
+        continue;
+      }
+      return failed(teacher, cause, err.message);
+    }
   }
 }
 
@@ -343,15 +415,15 @@ export function screenOnlyText(frame) {
 
 /** The teacher's reading of a screen, from the screen alone, kept beside the row's own label, which stays its own. */
 export async function refineWithTeacher(row, teacher) {
-  const ans = await askTeacher(teacher, screenOnlyText(row.frame), "Which state is this coding agent's terminal screen in?", SURFACE_CLASS_CRITERIA);
+  const ans = await askTeacher(teacher, screenOnlyText(row.frame), SURFACE_SCREEN_QUESTION.instructions, SURFACE_SCREEN_QUESTION.criteria);
   const chosen = ans?.choice;
   if (ans && SURFACE_CLASSES.indexOf(chosen) < 0) failed(teacher, 'not a class', String(chosen));
   if (SURFACE_CLASSES.indexOf(chosen) < 0) return row;
   return {...row, teacher: {source: teacher.source, choice: chosen, confidence: Number(ans?.confidence ?? 0)}};
 }
 
-/** A stand-in for Jev on the Mac's Ollama, which serves the same System One API: the same questions through the
- *  same path, for free. A run is checked on it before Jev is paid for. */
+/** Stand-ins on the Mac's Ollama, through the same paths, for free: a run is checked on them before the paid
+ *  readers. clef answers Jev's System One API; the local Qwen answers OpenAI's chat completions. */
 export function localTeacher({model = 'clef-flash:latest', baseUrl = 'http://127.0.0.1:11434', fetchFn = fetch} = {}) {
   return {
     ...jevTeacher({model, fetchFn, url: `${baseUrl}/v1/systemone`, budgetUsd: Infinity}),
@@ -361,6 +433,10 @@ export function localTeacher({model = 'clef-flash:latest', baseUrl = 'http://127
       return 0;
     },
   };
+}
+
+export function localLlmTeacher({model = 'qwen3.6:35b-a3b-mxfp8', baseUrl = 'http://127.0.0.1:11434/v1', fetchFn = fetch} = {}) {
+  return llmTeacher({apiKey: null, model, baseUrl, fetchFn, reasoningEffort: 'none', source: 'teacher_local_llm', limiter: async () => {}});
 }
 
 const CONVERSATION_CLASS_CRITERIA = {

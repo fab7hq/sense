@@ -24,6 +24,8 @@ import {
   refineWithTeacher,
   refineConvWithTeacher,
   localTeacher,
+  llmTeacher,
+  localLlmTeacher,
 } from './teacher.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -370,10 +372,11 @@ test('Jev confirms an entry only when it picks the same kind', async () => {
 
 test('a failed Jev call is counted with its cause, never silently dropped', async () => {
   const entry = {class_index: 1, class_name: 'agent_reply', label_source: 'hook_exact', harness: 'codex', entry_type: 'message', entry_snippet: 'ok'};
-  const refused = jevTeacher({apiKey: 'k', fetchFn: async () => ({ok: false, status: 429, text: async () => 'rate limited'})});
+  const refused = jevTeacher({apiKey: 'k', retryDelayMs: 1, fetchFn: async () => ({ok: false, status: 429, text: async () => 'rate limited'})});
   await refineConvWithTeacher(entry, refused);
   await refineConvWithTeacher(entry, refused);
-  assert.deepEqual(refused.failures, {count: 2, byCause: {'HTTP 429': 2}, first: 'HTTP 429: rate limited'});
+  assert.deepEqual(refused.failures, {count: 2, byCause: {'HTTP 429': 2}, first: 'HTTP 429: rate limited', retried: 6}, 'each call tried three times more');
+  assert.equal(refused.calls, 8);
   const broken = jevTeacher({apiKey: 'k', fetchFn: async () => { throw new Error('socket hang up'); }});
   await refineConvWithTeacher(entry, broken);
   assert.deepEqual(broken.failures, {count: 1, byCause: {Error: 1}, first: 'Error: socket hang up'});
@@ -417,4 +420,47 @@ test('a frame after the interrupt key that still shows work, or before it, keeps
   assert.equal(labelFrameDeterministic(frame('antigravity', 1, idle, 'hook')).label_source, 'hook_exact', 'a hook frame, not a settled one');
   assert.equal(labelFrameDeterministic({...frame('antigravity', 1, idle), scenario: 'plain_short_turn'}).label_source, 'hook_exact', 'another scenario');
   assert.equal(labelFrameDeterministic(frame('grok', 1, ['', ''])).label_source, 'hook_exact', 'a blank screen shows nothing');
+});
+
+test('a server error is tried again, and an answer after it counts', async () => {
+  let n = 0;
+  const fetchFn = async () => (++n < 3 ? {ok: false, status: 503, text: async () => 'busy'} : {ok: true, json: async () => ({answers: {class_name: {choice: 'idle_ready', confidence: 0.9}}, usage: {input_tokens: 10}})});
+  const teacher = jevTeacher({apiKey: 'k', retryDelayMs: 1, fetchFn});
+  const row = await refineWithTeacher(AMBIGUOUS, teacher);
+  assert.equal(row.teacher.choice, 'idle_ready');
+  assert.deepEqual(teacher.failures, {count: 0, byCause: {}, first: null, retried: 2});
+});
+
+test('Luna reads the screen alone through chat completions with structured output, by its limiter', async () => {
+  const calls = [];
+  let turns = 0;
+  const fetchFn = async (url, init) => {
+    calls.push({url, init, body: JSON.parse(init.body)});
+    return {ok: true, json: async () => ({choices: [{message: {content: '{"choice":"waiting_permission","confidence":0.8}'}}], usage: {prompt_tokens: 700, completion_tokens: 20}})};
+  };
+  const teacher = llmTeacher({apiKey: 'k', fetchFn, limiter: async () => { turns++; }});
+  const row = await refineWithTeacher(AMBIGUOUS, teacher);
+  assert.equal(calls[0].url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer k');
+  assert.equal(calls[0].body.model, 'gpt-6-luna');
+  assert.deepEqual(calls[0].body.response_format.json_schema.schema.properties.choice.enum, SURFACE_CLASSES);
+  const prompt = calls[0].body.messages[0].content;
+  for (const word of ['PermissionRequest', 'permission_prompt', 'Hook']) assert.ok(!prompt.includes(word), word);
+  assert.deepEqual(row.teacher, {source: 'teacher_luna', choice: 'waiting_permission', confidence: 0.8});
+  assert.equal(row.class_name, AMBIGUOUS.class_name);
+  assert.equal(turns, 1);
+  assert.deepEqual([teacher.inputTokens, teacher.outputTokens, teacher.calls], [700, 20, 1]);
+});
+
+test('the local LLM stand-in asks Ollama the same chat question, without a key, thinking off', async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push({url, init, body: JSON.parse(init.body)});
+    return {ok: true, json: async () => ({choices: [{message: {content: '{"choice":"idle_ready","confidence":0.6}'}}], usage: {prompt_tokens: 5, completion_tokens: 5}})};
+  };
+  const row = await refineWithTeacher(AMBIGUOUS, localLlmTeacher({fetchFn}));
+  assert.equal(calls[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+  assert.equal(calls[0].body.reasoning_effort, 'none');
+  assert.equal(row.teacher.source, 'teacher_local_llm');
 });
