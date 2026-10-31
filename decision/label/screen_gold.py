@@ -84,15 +84,19 @@ def row_facts(r: dict[str, Any]) -> dict[str, Any]:
 
 
 def triage(rows: list[dict[str, Any]], readings: dict[str, dict[str, dict[str, Any]]], counted: tuple[str, ...] = COUNTED,
-           seed: int = 0) -> dict[str, list[dict[str, Any]]]:
+           seed: int = 0, checked: dict[str, str] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Each unique text into one file. A text the harness has checked is decided (`checked`); the rest go by the
+    rule's label and the counted readers."""
     by_text: dict[str, list[dict[str, Any]]] = {}
     for r in hostlab_screens(rows):
         by_text.setdefault(decision_screen_text(r["frame"]), []).append(r)
-    files: dict[str, list[dict[str, Any]]] = {"gold": [], "review_models_vs_rule": [], "review_split": [], "review_same_screen": []}
+    files: dict[str, list[dict[str, Any]]] = {"gold": [], "checked": [], "review_models_vs_rule": [], "review_split": [], "review_same_screen": []}
+    checked = checked or {}
     for text, group in by_text.items():
         digest = screen_digest(text)
         labels = sorted({r["class_name"] for r in group})
-        files[bucket(set(labels), [readings.get(s, {}).get(digest) for s in counted])].append({
+        name = "checked" if digest in checked else bucket(set(labels), [readings.get(s, {}).get(digest) for s in counted])
+        files[name].append({
             "text_sha256": digest, "harness": group[0]["frame"]["harness"], "text": text,
             "rule": labels[0] if len(labels) == 1 else labels,
             "readings": {s: {k: r[digest][k] for k in ("choice", "confidence")} for s, r in readings.items() if digest in r},
@@ -162,6 +166,8 @@ def main() -> None:
     g.add_argument("readings", type=Path)
     g.add_argument("out", type=Path)
     g.add_argument("--counted", default=",".join(COUNTED), help="The readers the triage counts, as the readers' audit qualified them")
+    g.add_argument("--labels", type=Path, default=Path.home() / ".fab7/sense-private/labels",
+                   help="The private labels folder: checked_screen.jsonl in, screen_pending.jsonl out")
     args = parser.parse_args()
     rows = read_jsonl(args.dataset / "labeled_surface.jsonl")
     if args.cmd == "texts":
@@ -170,7 +176,11 @@ def main() -> None:
         print(json.dumps({"rows": len(hostlab_screens(rows)), "texts": len(texts)}))
         return
     readings = read_readings(args.readings)
-    files = triage(rows, readings, tuple(args.counted.split(",")))
+    checked_path = args.labels / "checked_screen.jsonl"
+    checked = {r["text_sha256"]: r["class_name"] for r in read_jsonl(checked_path)} if checked_path.exists() else {}
+    files = triage(rows, readings, tuple(args.counted.split(",")), checked=checked)
+    pending = [{"text_sha256": x["text_sha256"]} for k in ("review_models_vs_rule", "review_split", "review_same_screen") for x in files[k]]
+    write_jsonl(args.labels / "screen_pending.jsonl", pending)
     args.out.mkdir(parents=True, exist_ok=True)
     for name, items in files.items():
         write_jsonl(args.out / f"{name}.jsonl", items)

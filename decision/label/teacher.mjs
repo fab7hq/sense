@@ -98,7 +98,7 @@ const TRUST_TEXT =
 
 // A harness's own words when its model call fails or hits a limit.
 const ERROR_TEXT =
-  /rate limit|usage limit|quota exceeded|429 Too Many Requests|API Error:|billing limit|overloaded_error|stream disconnected before completion|issue with the selected model/i;
+  /rate limit|usage limit|quota exceeded|429 Too Many Requests|API Error:|billing limit|overloaded_error|stream disconnected before completion|issue with the selected model|agent executor error|Internal Server Error/i;
 
 // The tools a harness asks the person a question with.
 const QUESTION_TOOLS = /^(AskUserQuestion|request_user_input|ask_user_question|ask_question)$/;
@@ -126,14 +126,14 @@ function idleAfterInterrupt(frame, bottomTail) {
 /** An error line with nothing below it still working: the turn has failed, whatever the hooks last said. */
 function errorIsLatest(lines) {
   const at = lines.findLastIndex(line => ERROR_TEXT.test(line));
-  return at >= 0 && !lines.slice(at).some(line => WORKING_NOW.test(line));
+  return at >= 0 && !lines.slice(at + 1).some(line => WORKING_NOW.test(line));
 }
 
 /** Tier 1 (`hook_exact`) & heuristic surface state assignment over a frame. */
 export function labelFrameDeterministic(frame, idx = 0) {
   const lines = frame.screen?.bottom_lines || [];
   const text = lines.join('\n');
-  const bottomTail = lines.slice(-6).join('\n');
+  const bottomTail = lines.filter(line => line.trim() !== '').slice(-6).join('\n');
   // Claude Code hangs its tips under a `⎿`, which otherwise reads as tool output.
   const withoutTips = lines.filter(line => !/⎿\s+Tip:/.test(line)).join('\n');
   const hookState = frame.hook?.hook_state ?? null;
@@ -149,19 +149,19 @@ export function labelFrameDeterministic(frame, idx = 0) {
   } else if (hookState === 'ready') {
     className = 'idle_ready';
   } else if (hookState === 'turn_ended') {
-    if (
-      ERROR_TEXT.test(text) &&
-      !/• Running|● Bash|cat |grep /i.test(text)
-    ) {
+    if (errorIsLatest(lines)) {
       className = 'error_or_limit';
     } else if (
-      /Evaluating goal|Checking goal|goal completion|Verifying goal|Auditing goal|reviewing goal|post-turn check/i.test(
+      // A check after the turn's Stop shows on the screen: its own words, or Claude Code's Stop hooks running.
+      /Evaluating goal|Checking goal|goal completion|Verifying goal|Auditing goal|reviewing goal|post-turn check|running Stop hook/i.test(
         text
-      ) ||
-      // Stop has fired, yet the footer still offers to interrupt: hooks or a goal check are still running.
-      /esc to interrupt|esc to cancel/i.test(bottomTail)
+      )
     ) {
       className = 'working_post_hook';
+      ambiguous = true;
+    } else if (/esc to interrupt|esc to cancel/i.test(bottomTail)) {
+      // Stop has fired, yet the footer still offers to interrupt, and nothing says what runs: from the screen, at work.
+      className = 'working';
       ambiguous = true;
     } else {
       className = 'idle_ready';
@@ -189,7 +189,6 @@ export function labelFrameDeterministic(frame, idx = 0) {
     // Un-hooked Antigravity permission prompt blindspot: hook_state stays 'working' while approval menu is shown
     if (
       frame.harness === 'antigravity' &&
-      scenario === 'permission_prompt' &&
       /Allow execution|Do you want to proceed\?|Approve tool|Run this command\?|\[y\/n\]|1\.\s*(Yes|Allow|Run)/i.test(
         bottomTail
       ) &&

@@ -88,3 +88,12 @@ def test_a_screen_rows_label_differently_takes_its_checked_label_and_stays_out_u
     kept, waiting = screens_with_checked_labels(rows, checked)
     assert waiting == 0
     assert [(r["class_name"], r["label_source"]) for r in kept] == [("waiting_permission", "checked")] * 2 + [("idle_ready", "hook_exact")]
+
+
+def test_any_checked_text_takes_its_checked_label_and_a_text_under_review_waits():
+    other = {**FRAME, "screen": {"bottom_lines": ["> "]}}
+    rows = [{"frame": FRAME, "class_name": "working", "label_source": "hook_exact"},
+            {"frame": other, "class_name": "idle_ready", "label_source": "hook_exact"}]
+    digest = lambda f: screen_digest(decision_screen_text(f))
+    kept, waiting = screens_with_checked_labels(rows, {digest(FRAME): "idle_ready"}, pending={digest(other)})
+    assert waiting == 1 and [(r["class_name"], r["label_source"]) for r in kept] == [("idle_ready", "checked")]

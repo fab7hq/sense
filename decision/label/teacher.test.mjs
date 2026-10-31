@@ -320,11 +320,12 @@ test('an error further up the screen counts while nothing below it is working', 
   assert.notEqual(labelFrameDeterministic(frame(retrying)).class_name, 'error_or_limit');
 });
 
-test('a turn whose Stop has fired while the harness still shows it is busy is post-hook work', () => {
+test('after Stop, a screen that shows a check running is post-hook work; a busy footer alone is work', () => {
   const frame = (harness, lines) => ({harness, scenario: 'goal_check', hook: {hook_state: 'turn_ended', last_hook: 'Stop'}, screen: {bottom_lines: lines}});
   const rule = '─'.repeat(60);
-  assert.equal(labelFrameDeterministic(frame('claude-code', ['◎', rule, '❯', rule, '  ⏸ manual mode on · esc to interrupt'])).class_name, 'working_post_hook');
-  assert.equal(labelFrameDeterministic(frame('antigravity', ['└ Tip: Use /context to see files', rule, '>', rule, 'esc to cancel'])).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(frame('claude-code', ['✻ Photosynthesizing... (running Stop hooks... 1/2 · 53s)', rule, '❯', rule, '  ⏸ manual mode on · esc to interrupt'])).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(frame('claude-code', ['◎', rule, '❯', rule, '  ⏸ manual mode on · esc to interrupt'])).class_name, 'working');
+  assert.equal(labelFrameDeterministic(frame('antigravity', ['└ Tip: Use /context to see files', rule, '>', rule, 'esc to cancel'])).class_name, 'working');
   assert.equal(labelFrameDeterministic(frame('claude-code', ['✻ Brewed for 11s · done 1:07 PM', rule, '❯', rule, '  ⏸ manual mode on · ? for shortcuts'])).class_name, 'idle_ready');
 });
 
@@ -450,4 +451,11 @@ test('the LLM reader is the local Qwen on Ollama: the screen alone, structured o
   assert.equal(row.class_name, AMBIGUOUS.class_name);
   assert.equal(turns, 1);
   assert.deepEqual([teacher.inputTokens, teacher.outputTokens, teacher.calls], [700, 20, 1]);
+});
+
+test("Antigravity's executor error ends a turn on an error, as the other harnesses' error wordings do", () => {
+  const rule = '─'.repeat(40);
+  const lines = ['⚠ agent executor error: generating and executing: Error 500, Message: {"error":{}}', 'Error ID: 5cecea8e-5', rule, '>', rule, '? for shortcuts  Gemini 3.8 Flash · low'];
+  const f = {harness: 'antigravity', scenario: 'tool_bash_ok', trigger: 'settled', hook: {hook_state: 'turn_ended', last_hook: 'Stop'}, screen: {bottom_lines: lines}};
+  assert.equal(labelFrameDeterministic(f).class_name, 'error_or_limit');
 });

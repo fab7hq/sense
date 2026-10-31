@@ -350,6 +350,12 @@ def checked_screens(labels: Path) -> dict[str, str]:
     return {r["text_sha256"]: r["class_name"] for r in read_jsonl(path)} if path.exists() else {}
 
 
+def pending_screens(labels: Path) -> set[str]:
+    """The screen texts the triage sent to review and no one has checked yet, by digest."""
+    path = labels / "screen_pending.jsonl"
+    return {r["text_sha256"] for r in read_jsonl(path)} if path.exists() else set()
+
+
 def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -> dict[str, list[Any]]:
     """Each job's examples of one split (`train`, `calibration` or `test`); scoring reads real Asks only."""
     by_job: dict[str, list[Any]] = {}
@@ -364,7 +370,7 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
             rules_of.setdefault(p["ask"], []).append({"rule": p["rule"], "question": whens[p["rule"]], "relevant": p["relevant"]})
         by_job["ask"] = [{**r, "rules": rules_of.get(r["id"], [])} for r in in_split(asks) if split == "train" or is_real(r)]
     if "surface" in jobs:
-        rows, _ = screens_with_checked_labels(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"), checked_screens(labels))
+        rows, _ = screens_with_checked_labels(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"), checked_screens(labels), pending_screens(labels))
         by_job["surface"] = screen_examples([r for r in rows if scenario_split_bucket(r["scenario_id"]) == bucket])
     if "conversation" in jobs:
         rows = read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl")

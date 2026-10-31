@@ -51,3 +51,11 @@ def test_triage_counts_only_the_qualified_readers_and_keeps_every_reading_beside
     assert "teachers" not in beside[2]
     agree = agreement(files)["harness"]["grok"]
     assert agree["texts"] == 2 and agree["teacher_codex"] == 0.5 and agree["teacher_jev"] == 0.0
+
+
+def test_a_checked_text_is_decided_and_leaves_review():
+    rows = [row(["Generating... a"], "working")]
+    d = screen_digest(decision_screen_text(rows[0]["frame"]))
+    readings = {"teacher_codex": {d: reading("idle_ready")}}
+    assert [len(triage(rows, readings)[k]) for k in ("checked", "review_models_vs_rule")] == [0, 1]
+    assert [len(triage(rows, readings, checked={d: "working"})[k]) for k in ("checked", "review_models_vs_rule")] == [1, 0]

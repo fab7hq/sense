@@ -93,19 +93,22 @@ def screen_label_conflicts(rows: list[dict[str, Any]]) -> dict[str, list[dict[st
     return {t: rs for t, rs in by_text.items() if len({r["class_name"] for r in rs}) > 1}
 
 
-def screens_with_checked_labels(rows: list[dict[str, Any]], checked: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
-    """The screen rows training takes: a text rows label differently takes its checked label (`checked`: text digest to
-    class), and stays out until it has one. Also returns how many rows stay out."""
+def screens_with_checked_labels(rows: list[dict[str, Any]], checked: dict[str, str],
+                                pending: set[str] = frozenset()) -> tuple[list[dict[str, Any]], int]:
+    """The screen rows training takes (pipeline.md §4): a checked text takes its checked label (`checked`: text digest
+    to class); a text still under review (`pending`), or one whose rows label differently, stays out until it is
+    checked. Also returns how many rows stay out."""
     conflicts = screen_label_conflicts(rows)
     out, waiting = [], 0
     for r in rows:
         text = decision_screen_text(r["frame"])
-        if text not in conflicts:
-            out.append(r)
-        elif screen_digest(text) in checked:
-            out.append({**r, "class_name": checked[screen_digest(text)], "label_source": "checked"})
-        else:
+        digest = screen_digest(text)
+        if digest in checked:
+            out.append({**r, "class_name": checked[digest], "label_source": "checked"})
+        elif text in conflicts or digest in pending:
             waiting += 1
+        else:
+            out.append(r)
     return out, waiting
 
 
