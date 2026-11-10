@@ -530,14 +530,16 @@ export function generateSurfaceContrastiveNegatives(labeledRows) {
   return negatives;
 }
 
-function cleanSnippet(str) {
+function cleanSnippet(str, limit = 512) {
   return String(str || '')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
-    .slice(0, 512);
+    .slice(0, limit);
 }
 
-/** Tier 1 (`hook_exact`) deterministic transcript row classifier across claude-code, codex, grok, and antigravity. */
-export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown', scenarioId = 'transcript:0', idx = 0) {
+/** Tier 1 (`hook_exact`) deterministic transcript row classifier across claude-code, codex, grok, and antigravity.
+ *  `entry_snippet` holds the entry's first `limit` characters. */
+export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown', scenarioId = 'transcript:0', idx = 0, limit = 512) {
+  const clip = text => cleanSnippet(text, limit);
   let harness = harnessHint;
   let entryType = 'unknown';
   let snippet = '';
@@ -555,7 +557,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
     harness = harness === 'unknown' ? 'antigravity' : harness;
     entryType = rawRow.type || 'unknown';
     const content = typeof rawRow.content === 'string' ? rawRow.content : JSON.stringify(rawRow.content ?? '');
-    snippet = cleanSnippet(content);
+    snippet = clip(content);
 
     if (entryType === 'USER_INPUT') {
       if (
@@ -572,7 +574,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
         className = 'agent_reply';
       } else if (Array.isArray(rawRow.tool_calls) && rawRow.tool_calls.length > 0) {
         className = 'tool_step_ok';
-        snippet = cleanSnippet(JSON.stringify(rawRow.tool_calls[0]));
+        snippet = clip(JSON.stringify(rawRow.tool_calls[0]));
       } else {
         className = 'internal_skip';
       }
@@ -586,7 +588,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
           !/exited with code 0\b/i.test(content))
       ) {
         className = 'tool_step_failed';
-        if (!snippet && rawRow.error) snippet = cleanSnippet(String(rawRow.error));
+        if (!snippet && rawRow.error) snippet = clip(String(rawRow.error));
       } else if (
         content.includes('Created At:') ||
         content.includes('exited with code 0') ||
@@ -618,7 +620,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
       const texts = Array.isArray(payload.content)
         ? payload.content.map(c => c.text || c.input_text || '').join('\n')
         : String(payload.content || '');
-      snippet = cleanSnippet(texts);
+      snippet = clip(texts);
       if (role === 'user') {
         if (
           /<SYSTEM_MESSAGE>|<user-prompt-submit-hook>|<environment_context>|<codex_internal_context|<permissions instructions>|<collaboration_mode>/i.test(
@@ -640,7 +642,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
     ) {
       entryType = payload.type;
       const out = String(payload.output ?? '');
-      snippet = cleanSnippet(out);
+      snippet = clip(out);
       if (
         /Exit code:\s*[1-9]\d*|exited with code [1-9]\d*|Command failed|Permission denied|unavailable in Default mode|error:/i.test(
           out
@@ -653,10 +655,10 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
       }
     } else if (rawRow.type === 'response_item' && payload.type === 'function_call') {
       entryType = 'function_call';
-      snippet = cleanSnippet(`${payload.name || 'tool'}(${payload.arguments || ''})`);
+      snippet = clip(`${payload.name || 'tool'}(${payload.arguments || ''})`);
       className = 'tool_step_ok';
     } else {
-      snippet = cleanSnippet(JSON.stringify(payload));
+      snippet = clip(JSON.stringify(payload));
       className = 'internal_skip';
     }
   }
@@ -666,7 +668,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
     const upd = grokUpd;
     entryType = upd.sessionUpdate || 'update';
     const text = upd.content?.text ?? JSON.stringify(upd.content ?? upd);
-    snippet = cleanSnippet(text);
+    snippet = clip(text);
     if (entryType === 'user_message_chunk' || entryType === 'user_message') {
       className = /<SYSTEM_MESSAGE>|<user-prompt-submit-hook>/i.test(snippet) ? 'internal_skip' : 'person_message';
     } else if (entryType === 'agent_message_chunk' || entryType === 'agent_message') {
@@ -697,7 +699,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
         const tr = content.find(c => c.type === 'tool_result');
         entryType = 'tool_result';
         const trText = typeof tr.content === 'string' ? tr.content : JSON.stringify(tr.content ?? '');
-        snippet = cleanSnippet(trText);
+        snippet = clip(trText);
         if (
           tr.is_error === true ||
           (/exited with non-zero status [1-9]\d*|exited with code [1-9]\d*|Exit code: [1-9]\d*|Command failed/i.test(
@@ -716,7 +718,7 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
             : Array.isArray(content)
               ? content.map(c => c.text || '').join('\n')
               : JSON.stringify(content ?? '');
-        snippet = cleanSnippet(text);
+        snippet = clip(text);
         if (
           /<user-prompt-submit-hook>|<SYSTEM_MESSAGE>|<local-command-stdout>|<command-message>/i.test(text) ||
           rawRow.isMeta === true
@@ -731,22 +733,22 @@ export function labelTranscriptRowDeterministic(rawRow, harnessHint = 'unknown',
         const textBlocks = content.filter(c => c.type === 'text' && c.text?.trim());
         const toolUses = content.filter(c => c.type === 'tool_use');
         if (textBlocks.length > 0) {
-          snippet = cleanSnippet(textBlocks.map(c => c.text).join('\n'));
+          snippet = clip(textBlocks.map(c => c.text).join('\n'));
           className = 'agent_reply';
         } else if (toolUses.length > 0) {
           entryType = 'tool_use';
-          snippet = cleanSnippet(`${toolUses[0].name}(${JSON.stringify(toolUses[0].input || {})})`);
+          snippet = clip(`${toolUses[0].name}(${JSON.stringify(toolUses[0].input || {})})`);
           className = 'tool_step_ok';
         } else {
-          snippet = cleanSnippet(JSON.stringify(content));
+          snippet = clip(JSON.stringify(content));
           className = 'internal_skip';
         }
       } else {
-        snippet = cleanSnippet(typeof content === 'string' ? content : JSON.stringify(content ?? ''));
+        snippet = clip(typeof content === 'string' ? content : JSON.stringify(content ?? ''));
         className = snippet.trim().length > 0 ? 'agent_reply' : 'internal_skip';
       }
     } else {
-      snippet = cleanSnippet(JSON.stringify(rawRow));
+      snippet = clip(JSON.stringify(rawRow));
       className = 'internal_skip';
     }
   }

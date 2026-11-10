@@ -490,3 +490,12 @@ test("Grok's permission menu reads waiting while its hooks say working", () => {
   assert.equal(labelFrameDeterministic(frame(menu)).class_name, 'waiting_permission');
   assert.equal(labelFrameDeterministic(frame(['  ⠸ Responding… 0.0s', '  │ ❯  │', '  Shift+Tab:mode  │  Ctrl+c:cancel'])).class_name, 'working');
 });
+
+test('an entry is cut to 512 characters unless the caller asks for all of it', () => {
+  const reply = 'x'.repeat(700) + ' Would you like me to proceed?';
+  const raw = {type: 'assistant', message: {role: 'assistant', content: [{type: 'text', text: reply}]}};
+  assert.equal(labelTranscriptRowDeterministic(raw, 'claude-code').entry_snippet.length, 512);
+  const whole = labelTranscriptRowDeterministic(raw, 'claude-code', 'transcript:0', 0, Infinity);
+  assert.equal(whole.class_name, 'agent_reply');
+  assert.ok(whole.entry_snippet.endsWith('proceed?'));
+});

@@ -45,3 +45,17 @@ test("Jev's cost is estimated from the texts before any call", () => {
   assert.equal(tokens, 1300);
   assert.ok(Math.abs(usd - 1300 * 0.042e-6) < 1e-12);
 });
+
+test('a reader can be asked the turn-end or plan question instead of the screen one', async () => {
+  const {QUESTIONS} = await import('./review.mjs');
+  assert.deepEqual(Object.keys(QUESTIONS), ['screen', 'turn_end', 'plan']);
+  const asked = [];
+  const fetchFn = async (_url, init) => {
+    asked.push(JSON.parse(init.body));
+    return {ok: true, json: async () => ({answers: {class_name: {type: 'choice', choice: 'yes', confidence: 0.8}}, usage: {input_tokens: 10}})};
+  };
+  const got = [];
+  await readTexts({texts: [{text_sha256: 't_1', text: 'Approve to proceed?'}], teacher: jevTeacher({apiKey: 'k', fetchFn}), question: QUESTIONS.turn_end, onAnswer: r => got.push(r)});
+  assert.deepEqual(got.map(r => r.choice), ['yes']);
+  assert.match(JSON.stringify(asked[0]), /decide, approve, choose or answer/);
+});
