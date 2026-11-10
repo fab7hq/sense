@@ -128,9 +128,14 @@ function idleAfterInterrupt(frame, bottomTail) {
 }
 
 /** An error line with nothing below it still working: the turn has failed, whatever the hooks last said. */
+// A prompt line: the composer, or a prompt the person sent. Below an error, two of them mean one was sent after it.
+const PROMPT_LINE = /^\s*[>❯›](\s|$)/;
+
+/** An error line with nothing newer below it: no work running, and no prompt sent after it. */
 function errorIsLatest(lines) {
   const at = lines.findLastIndex(line => ERROR_TEXT.test(line));
-  return at >= 0 && !lines.slice(at + 1).some(line => WORKING_NOW.test(line));
+  const after = lines.slice(at + 1);
+  return at >= 0 && !after.some(line => WORKING_NOW.test(line)) && after.filter(line => PROMPT_LINE.test(line)).length < 2;
 }
 
 /** Tier 1 (`hook_exact`) & heuristic surface state assignment over a frame. */

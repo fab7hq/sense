@@ -499,3 +499,10 @@ test('an entry is cut to 512 characters unless the caller asks for all of it', (
   assert.equal(whole.class_name, 'agent_reply');
   assert.ok(whole.entry_snippet.endsWith('proceed?'));
 });
+
+test('an error with a later prompt and reply below it is not the latest thing on screen', () => {
+  const frame = lines => ({harness: 'antigravity', scenario: 'goal_post_stop_check', trigger: 'settled', hook: {hook_state: 'turn_ended'}, screen: {bottom_lines: lines}});
+  const error = ['⚠ agent executor error: generating and executing: Error 400', 'Error ID: e2df-13'];
+  assert.equal(labelFrameDeterministic(frame([...error, '>', '? for shortcuts'])).class_name, 'error_or_limit');
+  assert.equal(labelFrameDeterministic(frame([...error, '> /goal Reply with ok and complete the goal.', '  ok', '>', '? for shortcuts'])).class_name, 'idle_ready');
+});
