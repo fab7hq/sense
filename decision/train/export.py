@@ -303,7 +303,8 @@ def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: l
         rows.append({"head": "turn_end", "text": text, "input_ids": bundle.rows(text, bundle.heads["turn_end"]["questions"]),
                      "logit": round(logit, 6), "expected": {"probability": p, "asks": asks}})
 
-    candidates = {slug: decision_candidate_text(c) for slug, c in GOLDEN_PLAN["candidates"].items()}
+    # By slug, as a JSON object's keys read back in Rust.
+    candidates = {slug: decision_candidate_text(c) for slug, c in sorted(GOLDEN_PLAN["candidates"].items())}
     rows += [{"head": "normalize", "kind": "candidate", "raw": GOLDEN_PLAN["candidates"][s], "normalized": c} for s, c in candidates.items()]
     plan_logits = bundle.plan_logits(GOLDEN_PLAN["ask"], candidates)
     template = bundle.heads["plan"]["question_template"]
