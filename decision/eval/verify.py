@@ -14,7 +14,7 @@ from decision.eval.bundle import ASK_QUESTION_HEADS, DecisionBundle, ask_answer,
 from decision.train.export import NORMALIZER, sha256_file
 from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_text, decision_screen_text
 
-SCHEMA = "fab7.sense.decision/1"
+SCHEMA = "fab7.sense.decision/2"
 TOLERANCE = 1e-4
 HEADS = {"surface": "choice", "conversation": "choice", "ask_task": "noul", "ask_effects": "noul", "ask_route": "choice",
          "ask_result": "derived", "rule_relevance": "noul_per_item", "recall_net": "noul_per_item"}

@@ -67,7 +67,7 @@ def test_the_graph_answers_each_row_with_one_logit_and_nothing_else(built):
 
 def test_every_head_carries_its_questions_and_calibration_as_data(built):
     manifest = json.loads((built[0] / "manifest.json").read_text())
-    assert manifest["schema"] == "fab7.sense.decision/1" and manifest["normalizer"] == "fab7.sense.decision.normalize/2"
+    assert manifest["schema"] == "fab7.sense.decision/2" and manifest["normalizer"] == "fab7.sense.decision.normalize/2"
     heads = {h["name"]: h for h in manifest["heads"]}
     assert len(heads["surface"]["questions"]) == 7 and "unsure_below" in heads["surface"]
     assert len(heads["ask_task"]["thresholds"]) == 9

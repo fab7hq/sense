@@ -70,3 +70,20 @@ def test_no_screen_text_the_model_is_taught_carries_two_labels():
     assert [t for t, classes in labels.items() if len(classes) > 1] == []
     # Where a hook lags the screen, the text waits for a checked label; those stay a small share.
     assert waiting == len(rows) - len(taught) <= 0.03 * len(rows)
+
+
+def test_bundle_2_reads_a_reply_by_its_last_1200_characters():
+    """fab7.sense.decision/2: the turn-end head's text."""
+    from decision.train.export import SCHEMA
+    from decision.train.normalize import decision_reply_text
+    assert SCHEMA == "fab7.sense.decision/2"
+    reply = "x" * 1300 + "\x07\nWhich do you want…?"
+    text = decision_reply_text(reply)
+    assert text.endswith("x ↵ Which do you want...?")
+    assert len(text.replace(" ↵ ", "\n").replace("...", "…")) == 1200
+
+
+def test_bundle_2_reads_a_plan_candidate_through_the_table():
+    """fab7.sense.decision/2: the plan head's question text."""
+    from decision.train.normalize import decision_candidate_text
+    assert decision_candidate_text("site: Site: The homepage…\x00") == "site: Site: The homepage..."

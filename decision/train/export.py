@@ -26,7 +26,7 @@ from decision.train.jobs import CONVERSATION_CLASSES, CONVERSATION_QUESTIONS, EN
 from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_text, decision_screen_text
 from decision.train.rules import CONVENTION_RULES, PRACTICES, load_rules
 
-SCHEMA = "fab7.sense.decision/1"
+SCHEMA = "fab7.sense.decision/2"
 NORMALIZER = "fab7.sense.decision.normalize/2"
 SCREEN_LAST_LINES = 15
 ROOT = Path(__file__).resolve().parent.parent

@@ -139,6 +139,20 @@ def decision_screen_text(frame: dict[str, Any], max_bottom_lines: int = 15) -> s
     return decision_text("\n".join([", ".join(facts), *f["lines"]]))
 
 
+REPLY_CHARS = 1200
+
+
+def decision_reply_text(reply: str) -> str:
+    """A turn's last agent reply for the turn-end head (fab7.sense.decision/2): its last 1,200 characters,
+    without control characters, through the table."""
+    return decision_text(CONTROL_CHARS_RE.sub("", reply or "")[-REPLY_CHARS:])
+
+
+def decision_candidate_text(candidate: str) -> str:
+    """A plan candidate's `<slug>: <title>: <paragraph>` for the plan head (fab7.sense.decision/2), through the table."""
+    return decision_text(CONTROL_CHARS_RE.sub("", candidate or ""))
+
+
 def decision_entry_text(harness: str, entry_type: str, entry_snippet: str, max_bytes: int = 512) -> str:
     """A transcript entry for the decision model: its harness and kind in plain words, then its text."""
     h = harness if harness in VALID_HARNESSES else "unknown"
