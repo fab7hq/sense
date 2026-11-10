@@ -11,7 +11,7 @@ PLANS = [{"text": "continue the lockout work", "candidate": "auth: Harden sign-i
 
 
 def test_each_gold_ask_is_queued_under_every_other_route_and_each_plan_ask_with_its_plan():
-    items = queue_items(ASKS, PLANS, per_split=10)
+    items = queue_items(ASKS, PLANS, {"train": 10, "calibration": 10, "test": 10})
     routes = sorted((i["from"], i["route"]) for i in items if "plan" not in i)
     assert routes == [("a1", "goal"), ("a1", "plan"), ("a1", "review"), ("a2", "direct"), ("a2", "plan"), ("a2", "review")]
     [planned] = [i for i in items if "plan" in i]

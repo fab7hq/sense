@@ -26,12 +26,15 @@ def digest(*parts: str) -> str:
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:16]
 
 
-def queue_items(asks: list[dict[str, Any]], plan_asks: list[dict[str, Any]], per_split: int) -> list[dict[str, Any]]:
-    """Up to `per_split` gold Asks per split, each under every route but its own; and each plan Ask with its plan
+SIZES = {"train": 240, "calibration": 60, "test": 60}
+
+
+def queue_items(asks: list[dict[str, Any]], plan_asks: list[dict[str, Any]], sizes: dict[str, int]) -> list[dict[str, Any]]:
+    """Up to `sizes[split]` gold Asks per split, each under every route but its own; and each plan Ask with its plan
     chosen, under goal or plan."""
     items = []
-    for split in ("train", "calibration", "test"):
-        chosen = sorted((a for a in asks if a["split"] == split), key=lambda a: digest(a["id"]))[:per_split]
+    for split, size in sizes.items():
+        chosen = sorted((a for a in asks if a["split"] == split), key=lambda a: digest(a["id"]))[:size]
         for a in chosen:
             items += [{"id": f"c_{digest(a['id'], r)}", "from": a["id"], "words": a["text"], "route": r, "split": split}
                       for r in ROUTES if r != a["route"]]
@@ -83,7 +86,6 @@ def main() -> None:
     parser.add_argument("queue", type=Path)
     parser.add_argument("answers", type=Path, nargs="?")
     parser.add_argument("--plan-asks", type=Path)
-    parser.add_argument("--per-split", type=int, default=120)
     args = parser.parse_args()
     labels = args.private_dir / "labels"
     whens = {r: w for r, w in load_rules(PRACTICES).items() if r not in CONVENTION_RULE_IDS}
@@ -95,7 +97,7 @@ def main() -> None:
             for a in (g for g in gen if not g.get("dropped") and g.get("belongs")):
                 p = plans[a["workspace"]][a["belongs"]]
                 plan_asks.append({"text": a["text"], "candidate": f"{p['slug']}: {p['title']}: {str(p['paragraph'])[:300]}", "split": "train"})
-        items = queue_items(read_jsonl(labels / "ask.jsonl"), plan_asks, args.per_split)
+        items = queue_items(read_jsonl(labels / "ask.jsonl"), plan_asks, SIZES)
         args.queue.write_text(json.dumps({"rules": [{"id": r, "when": w} for r, w in sorted(whens.items())], "items": items}, indent=1))
         print(f"{len(items)} items -> {args.queue}")
         return
