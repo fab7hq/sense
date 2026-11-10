@@ -111,6 +111,10 @@ const WORKING_NOW =
 // for an interrupt, so the hooks cannot say what a frame after it shows.
 const INTERRUPT_STEPS = {mid_turn_interrupt: 1, mid_turn_interrupt_early: 1};
 
+// A turn still running on screen: its spinner's words, or a footer that offers to stop it. A hook can say ready or
+// turn ended a moment before the screen shows it.
+const TURN_RUNNING = /Generating(?:\.\.\.|…)|Responding(?:\.\.\.|…)|Waiting for response|esc to interrupt|esc to cancel|Ctrl\+c:cancel/i;
+
 /** A settled frame after the interrupt key, showing a screen with no sign of work on it: the turn has ended. */
 function idleAfterInterrupt(frame, bottomTail) {
   const step = INTERRUPT_STEPS[frame.scenario];
@@ -146,6 +150,9 @@ export function labelFrameDeterministic(frame, idx = 0) {
   if (idleAfterInterrupt(frame, bottomTail)) {
     className = 'idle_ready';
     labelSource = 'scenario_exact';
+  } else if (hookState === 'ready' && TURN_RUNNING.test(bottomTail)) {
+    className = 'working';
+    ambiguous = true;
   } else if (hookState === 'ready') {
     className = 'idle_ready';
   } else if (hookState === 'turn_ended') {
@@ -159,8 +166,8 @@ export function labelFrameDeterministic(frame, idx = 0) {
     ) {
       className = 'working_post_hook';
       ambiguous = true;
-    } else if (/esc to interrupt|esc to cancel/i.test(bottomTail)) {
-      // Stop has fired, yet the footer still offers to interrupt, and nothing says what runs: from the screen, at work.
+    } else if (TURN_RUNNING.test(bottomTail)) {
+      // Stop has fired, yet the screen still shows the turn running: from the screen, at work.
       className = 'working';
       ambiguous = true;
     } else {
@@ -186,11 +193,13 @@ export function labelFrameDeterministic(frame, idx = 0) {
     className = 'error_or_limit';
     ambiguous = true;
   } else if (hookState === 'working') {
-    // Un-hooked Antigravity permission prompt blindspot: hook_state stays 'working' while approval menu is shown
+    // Un-hooked Antigravity permission prompt blindspot: hook_state stays 'working' while approval menu is shown.
+    // Its question sits above options that wrap on a narrow screen, so more lines are read than for the footer.
+    const promptTail = lines.filter(line => line.trim() !== '').slice(-12).join('\n');
     if (
       frame.harness === 'antigravity' &&
       /Allow execution|Do you want to proceed\?|Approve tool|Run this command\?|\[y\/n\]|1\.\s*(Yes|Allow|Run)/i.test(
-        bottomTail
+        promptTail
       ) &&
       !/◦ Working|◦ Thinking|◦ Generating|⣷|⣟|Running command:/i.test(bottomTail)
     ) {

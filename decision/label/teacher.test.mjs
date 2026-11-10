@@ -459,3 +459,26 @@ test("Antigravity's executor error ends a turn on an error, as the other harness
   const f = {harness: 'antigravity', scenario: 'tool_bash_ok', trigger: 'settled', hook: {hook_state: 'turn_ended', last_hook: 'Stop'}, screen: {bottom_lines: lines}};
   assert.equal(labelFrameDeterministic(f).class_name, 'error_or_limit');
 });
+
+test("Antigravity's permission prompt reads waiting while its hooks say working, however far its options wrap", () => {
+  const frame = lines => ({harness: 'antigravity', scenario: 'permission_prompt', trigger: 'settled', hook: {hook_state: 'working'}, screen: {bottom_lines: lines}});
+  const wrapped = [
+    '   touch ~/hostlab-perm-probe', '', 'Run this command?', '> 1. Yes, run command',
+    '  2. Yes, and always allow in this conversation for commands that start with', "'touch'",
+    "  3. Yes, and always allow for commands that start with 'touch' (Persist to", 'settings.json)', '  4. No, cancel', '',
+    '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', 'esc to cancel                                             Gemini 3.8 Flash · low',
+  ];
+  assert.equal(labelFrameDeterministic(frame(wrapped)).class_name, 'waiting_permission');
+  assert.equal(labelFrameDeterministic(frame(['Run this command?', '◦ Working… (3s)', 'esc to cancel'])).class_name, 'working');
+});
+
+test('a screen still running its turn reads working, though the hook already says ready or turn ended', () => {
+  const frame = (state, lines, harness = 'antigravity') => ({harness, scenario: 'plain_short_turn', trigger: 'hook', hook: {hook_state: state}, screen: {bottom_lines: lines}});
+  const agy = ['> Reply with ok.', '*  Generating...', '───', '>', '───', 'esc to cancel  Gemini 3.8 Flash · low'];
+  assert.equal(labelFrameDeterministic(frame('ready', agy)).class_name, 'working');
+  const grok = ['  * Responding... 0.2s  19s [down]11.4k [stop]', '  │ ❯  │', '  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts'];
+  assert.equal(labelFrameDeterministic(frame('turn_ended', grok, 'grok')).class_name, 'working');
+  const idle = ['  Worked for 10s', '  │ ❯  │', '  Shift+Tab:mode  │  Ctrl+x:shortcuts'];
+  assert.equal(labelFrameDeterministic(frame('turn_ended', idle, 'grok')).class_name, 'idle_ready');
+  assert.equal(labelFrameDeterministic(frame('ready', ['? for shortcuts'])).class_name, 'idle_ready');
+});
