@@ -82,6 +82,7 @@ def test_every_class_of_a_question_head_is_a_question_and_the_result_is_derived(
 
 def test_the_result_follows_from_route_task_and_effects_in_order():
     assert derive_result("goal", {"implement"}, {"write"}) == "continuing_objective"
+    assert derive_result("goal", {"implement"}, {"write"}, has_plan=True) == "workspace_change"
     assert derive_result("plan", {"implement"}, {"write"}) == "plan"
     assert derive_result("direct", {"plan"}, {"write"}) == "plan"
     assert derive_result("direct", {"plan", "implement"}, {"write"}) == "workspace_change"
@@ -111,9 +112,9 @@ def test_head_logits_hold_one_column_per_class_from_one_row_per_question():
 
 
 def test_training_rows_read_the_gold_set_and_every_train_only_file(tmp_path: Path):
-    for name in ("ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"):
+    for name in ("ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"):
         (tmp_path / name).write_text(json.dumps(ask_row(0, "train") | {"id": name}) + "\n")
-    assert [r["id"] for r in training_rows(tmp_path)] == ["ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
+    assert [r["id"] for r in training_rows(tmp_path)] == ["ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
 
 
 def test_a_text_is_tokenized_once_however_many_rows_and_epochs_read_it():

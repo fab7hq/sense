@@ -25,7 +25,7 @@ from decision.train.asks import ASK_HEADS, ASK_QUESTIONS, ASK_TOKENIZER, ask_tok
 from decision.train.calibrate import THRESHOLDS, calibrate_ask_heads, f1_threshold, fit_sigmoid_temperature, fit_temperature, sigmoid, unsure_below
 from decision.train.jobs import (CONVERSATION_CLASSES, CONVERSATION_QUESTIONS, ENTRY_FIRST_TOKENS, PLAN_QUESTIONS, SURFACE_CLASSES, SURFACE_QUESTIONS,
                                  TURN_END_QUESTIONS, WINDOW_QUESTIONS, first_tokens)
-from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_candidate_text, decision_entry_text, decision_reply_text, decision_screen_text
+from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_candidate_text, decision_chosen_text, decision_entry_text, decision_reply_text, decision_screen_text
 from decision.train.rules import CONVENTION_RULES, PRACTICES, load_rules
 
 SCHEMA = "fab7.sense.decision/2"
@@ -41,6 +41,7 @@ GOLDEN_PLAN = {"ask": "implement plans/sync-engine", "candidates": {
     "sync-engine": "sync-engine: Offline sync engine: Notes sync between devices when they reconnect.",
     "auth-harden": "auth-harden: Harden sign-in: Rate limits and lockouts for the login flow.",
     "release-1-2": "release-1-2: Release 1.2: Ship the sync engine and the new editor."}}
+GOLDEN_CHOSEN = {"words": "add rate limiting to the login endpoint", "route": "plan", "plan": GOLDEN_PLAN["candidates"]["auth-harden"]}
 GOLDEN_WINDOW = {"window": "+    for attempt in range(3):\n+        try:\n+            return upload(path)", "requirement": "Retry the upload up to three times"}
 
 
@@ -280,6 +281,8 @@ def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: l
     routes = ASK_HEADS["ask_route"][1]
     ask_texts = [next(t["text"] for t in templates if t["route"] == r) for r in routes]
     ask_texts.append(" ".join(t["text"] for t in templates[:60]))
+    ask_texts.append(decision_chosen_text(**GOLDEN_CHOSEN))
+    rows.append({"head": "normalize", "kind": "chosen", "raw": GOLDEN_CHOSEN, "normalized": ask_texts[-1]})
     for text in ask_texts:
         logits = bundle.ask_logits(text)
         questions = [q for h in ASK_QUESTION_HEADS for q in bundle.heads[h]["questions"]]

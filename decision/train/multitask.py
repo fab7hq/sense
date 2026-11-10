@@ -46,7 +46,7 @@ from decision.train.asks import (
 from decision.train.calibrate import THRESHOLDS, mean_jaccard, sigmoid
 from decision.train.jobs import (choice_loss, entry_examples, example_rows, plan_examples, screen_examples, screens_with_checked_labels, turn_end_examples,
                                  window_examples)
-from decision.train.rules import CONVENTION_RULE_IDS, PRACTICES, convention_rules, load_rules, proposal_scores, rule_rows
+from decision.train.rules import CONVENTION_RULE_IDS, PRACTICES, convention_rules, gold_rule_rows, load_rules, proposal_scores, rule_rows
 from decision.train.base import select_device
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -365,7 +365,7 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
     in_split = lambda rows: [r for r in rows if r["split"] == split]
     if "ask" in jobs:
         whens = load_rules(PRACTICES)
-        pairs = rule_rows(labels) if split == "train" else read_jsonl(labels / "rule.jsonl")
+        pairs = rule_rows(labels) if split == "train" else gold_rule_rows(labels)
         rules_of: dict[str, list[dict[str, Any]]] = {}
         for p in in_split(pairs):
             rules_of.setdefault(p["ask"], []).append({"rule": p["rule"], "question": whens[p["rule"]], "relevant": p["relevant"]})

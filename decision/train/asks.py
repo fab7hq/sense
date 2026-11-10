@@ -185,10 +185,11 @@ def ask_targets(rows: list[dict[str, Any]], head: str) -> torch.Tensor:
     return torch.tensor([[float(c in r[field]) for c in classes] for r in rows])
 
 
-def derive_result(route: str, tasks: set[str], effects: set[str]) -> str:
-    """What the turn delivers, from the other labels, by the labelling convention's rule."""
+def derive_result(route: str, tasks: set[str], effects: set[str], has_plan: bool = False) -> str:
+    """What the turn delivers, from the other labels, by the labelling convention's rule: a goal with a plan
+    works that plan."""
     if route == "goal":
-        return "continuing_objective"
+        return "workspace_change" if has_plan else "continuing_objective"
     if route == "plan" or ("plan" in tasks and not tasks & {"implement", "operate", "document"}):
         return "plan"
     if route == "review":
@@ -261,6 +262,6 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def training_rows(labels: Path) -> list[dict[str, Any]]:
-    """The gold rows, plus the train-only paraphrases, generated intents, contrast edits and LLM-written Asks beside them."""
-    files = ["ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
+    """The gold rows and those under a chosen route, plus the train-only paraphrases, generated intents, contrast edits and LLM-written Asks beside them."""
+    files = ["ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
     return [row for name in files if (labels / name).exists() for row in read_jsonl(labels / name)]

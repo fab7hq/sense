@@ -153,6 +153,12 @@ def decision_candidate_text(candidate: str) -> str:
     return decision_text(CONTROL_CHARS_RE.sub("", candidate or ""))
 
 
+def decision_chosen_text(words: str, route: str | None = None, plan: str | None = None) -> str:
+    """An Ask's words after what the sheet holds, route then plan as its candidate text (fab7.sense.decision/2)."""
+    chosen = ([f"Chosen route: {route}."] if route else []) + ([f"Chosen plan: {decision_candidate_text(plan)}."] if plan else [])
+    return " ".join(chosen + [words])
+
+
 def decision_entry_text(harness: str, entry_type: str, entry_snippet: str, max_bytes: int = 512) -> str:
     """A transcript entry for the decision model: its harness and kind in plain words, then its text."""
     h = harness if harness in VALID_HARNESSES else "unknown"

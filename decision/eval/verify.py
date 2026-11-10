@@ -12,13 +12,14 @@ import numpy as np
 
 from decision.eval.bundle import ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, plan_default, proposed_rules, recall_answer, turn_end_answer
 from decision.train.export import NORMALIZER, sha256_file
-from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_candidate_text, decision_entry_text, decision_reply_text, decision_screen_text
+from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_chosen_text, decision_candidate_text, decision_entry_text, decision_reply_text, decision_screen_text
 
 SCHEMA = "fab7.sense.decision/2"
 TOLERANCE = 1e-4
 HEADS = {"surface": "choice", "conversation": "choice", "ask_task": "noul", "ask_effects": "noul", "ask_route": "choice",
          "ask_result": "derived", "rule_relevance": "noul_per_item", "recall_net": "noul_per_item", "turn_end": "noul", "plan": "noul_per_item"}
-NORMALIZE = {"screen": None, "entry": None, "reply": decision_reply_text, "candidate": decision_candidate_text}
+NORMALIZE = {"screen": None, "entry": None, "reply": decision_reply_text, "candidate": decision_candidate_text,
+             "chosen": lambda raw: decision_chosen_text(**raw)}
 
 
 def file_errors(bundle_dir: Path, manifest: dict[str, Any]) -> list[str]:

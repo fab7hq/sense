@@ -65,5 +65,10 @@ def load_rules(practices_dir: Path) -> dict[str, str]:
 
 def rule_rows(labels: Path) -> list[dict[str, Any]]:
     """The gold rule rows, plus those of the train-only paraphrases and generated intents."""
-    files = ["rule.jsonl", "paraphrase_rule.jsonl", "generated_rule.jsonl"]
-    return [row for name in files if (labels / name).exists() for row in read_jsonl(labels / name)]
+    files = ["paraphrase_rule.jsonl", "generated_rule.jsonl"]
+    return gold_rule_rows(labels) + [row for name in files if (labels / name).exists() for row in read_jsonl(labels / name)]
+
+
+def gold_rule_rows(labels: Path) -> list[dict[str, Any]]:
+    """The gold rule rows, of the owner's Asks and of Asks under a chosen route."""
+    return [row for name in ("rule.jsonl", "chosen_rule.jsonl") if (labels / name).exists() for row in read_jsonl(labels / name)]

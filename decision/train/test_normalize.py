@@ -87,3 +87,14 @@ def test_bundle_2_reads_a_plan_candidate_through_the_table():
     """fab7.sense.decision/2: the plan head's question text."""
     from decision.train.normalize import decision_candidate_text
     assert decision_candidate_text("site: Site: The homepage…\x00") == "site: Site: The homepage..."
+
+
+def test_bundle_2_puts_the_persons_chosen_route_and_plan_before_the_words():
+    """fab7.sense.decision/2: what the person chose on the sheet is part of the Ask's text."""
+    from decision.train.normalize import decision_chosen_text
+    words = "add rate limiting to login"
+    assert decision_chosen_text(words) == words
+    assert decision_chosen_text(words, route="plan") == "Chosen route: plan. add rate limiting to login"
+    auth = "auth: Harden sign-in: Rate limits and lockouts…"
+    assert decision_chosen_text(words, plan=auth) == "Chosen plan: auth: Harden sign-in: Rate limits and lockouts.... add rate limiting to login"
+    assert decision_chosen_text(words, "goal", auth).startswith("Chosen route: goal. Chosen plan: auth: Harden sign-in:")
