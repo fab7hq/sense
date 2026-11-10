@@ -16,7 +16,9 @@ from typing import Any
 
 import numpy as np
 
-from decision.eval.bundle import ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, convention_ids, noul_answer, proposed_rules, recall_answer
+from decision.eval.bundle import (ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, convention_ids, noul_answer, plan_default, proposed_rules,
+                                  recall_answer, turn_end_answer)
+from decision.train.normalize import decision_candidate_text, decision_reply_text
 from decision.train.asks import RISKY_EFFECTS, read_jsonl
 from decision.train.multitask import average_precision, macro_f1
 
@@ -332,22 +334,49 @@ def decision_report(bundle_dir: Path, by_job: dict[str, list[Any]]) -> dict[str,
         "version": bundle.manifest["version"],
         "S1_screens": screen_suite(screens, harness_gaps()),
         "S2_fresh_pane": fresh_pane_suite([s for s in screens if s["scenario"] in FRESH_SCENARIOS and s["step"] == 0]),
-        "S3_turn_end": turn_end_suite(heads.get("turn_end"), by_job.get("turn_end", [])),
+        "S3_turn_end": turn_end_suite(heads.get("turn_end"), turn_end_reads(bundle, by_job.get("turn_end_rows", []))),
         "S4_route": route_suite(route_rows(by_job["ask"], reads)),
         "S5_rules": rule_suite(ruled, set(convention_ids(heads["rule_relevance"]))),
-        "S6_plan_pick": plan_suite(None, by_job.get("plan", [])),
+        "S6_plan_pick": plan_suite(plan_picker(bundle), by_job.get("plan_rows", [])),
         "surface": choice_scores(bundle, "surface", by_job["surface"]),
         "conversation": choice_scores(bundle, "conversation", by_job["conversation"]),
         "ask": ask_scores(heads, by_job["ask"], reads),
         "recall_net": recall_scores(bundle, by_job["recall_net"]),
         "rows_per_call": {"screen": len(heads["surface"]["questions"]), "entry": len(heads["conversation"]["questions"]),
-                          "ask": ask_rows, "window": 1},
+                          "ask": ask_rows, "window": 1, **({"reply": 1, "plan": "one per candidate"} if "plan" in heads else {})},
         "cpu_latency_ms": {
             "screen": latency_ms(bundle, bundle.rows(screen, heads["surface"]["questions"])),
             "entry": latency_ms(bundle, bundle.rows(entry, heads["conversation"]["questions"])),
             "ask": latency_ms(bundle, bundle.rows(ask, [q for h in ASK_QUESTION_HEADS for q in heads[h]["questions"]])),
+            **plan_latency(bundle, by_job.get("plan_rows", [])),
         },
     }
+
+
+def turn_end_reads(bundle: DecisionBundle, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each last reply's truth beside the head's answer: asks at or above its sure cut, and nothing said below."""
+    if "turn_end" not in bundle.heads:
+        return rows
+    spec = bundle.heads["turn_end"]
+    return [{**r, "answer": turn_end_answer(spec, bundle.turn_end_logit(decision_reply_text(r["text"])))[1]} for r in rows]
+
+
+def plan_picker(bundle: DecisionBundle):
+    """The plan head's default for an Ask among its workspace's plans, or None when the bundle has no plan head."""
+    if "plan" not in bundle.heads:
+        return None
+    spec = bundle.heads["plan"]
+    return lambda text, plans: plan_default(spec, bundle.plan_logits(text, {p["slug"]: decision_candidate_text(p["candidate"]) for p in plans}))
+
+
+def plan_latency(bundle: DecisionBundle, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The plan head over the largest workspace's whole candidate list, as Weft reads it (plan-pick.md §5)."""
+    if "plan" not in bundle.heads or not rows:
+        return {}
+    largest = max(rows, key=lambda r: len(r["plans"]))
+    template = bundle.heads["plan"]["question_template"]
+    questions = [template.format(candidate=decision_candidate_text(p["candidate"])) for p in largest["plans"]]
+    return {"plan": {**latency_ms(bundle, bundle.rows(largest["text"], questions)), "candidates": len(questions)}}
 
 
 def plan_pick_rows(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -355,7 +384,7 @@ def plan_pick_rows(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     asks: dict[str, dict[str, Any]] = {}
     for p in pairs:
         a = asks.setdefault(p["ask"], {"text": p["text"], "plans": [], "truth": None, "case": p["case"]})
-        a["plans"].append({"slug": p["plan"], "title": p["title"]})
+        a["plans"].append({"slug": p["plan"], "title": p["title"], "candidate": p["candidate"]})
         if p["belongs"]:
             a["truth"] = p["plan"]
     return list(asks.values())
@@ -374,8 +403,8 @@ def main() -> None:
     train = load_jobs(args.labels, FAMILIES["all"], "train", tokenizer)
     test, seen = unseen_in_training(load_jobs(args.labels, FAMILIES["all"], "test", tokenizer), train)
     in_test = lambda name: [r for r in read_jsonl(args.labels / name) if r["split"] == "test"] if (args.labels / name).exists() else []
-    test["turn_end"] = in_test("turn_end.jsonl")
-    test["plan"] = plan_pick_rows(in_test("plan.jsonl"))
+    test["turn_end_rows"] = in_test("turn_end.jsonl")
+    test["plan_rows"] = plan_pick_rows(in_test("plan.jsonl"))
     report = {**decision_report(args.bundle_dir, test), "test_seen_in_training": seen}
     text = json.dumps(report, indent=2)
     if args.out:

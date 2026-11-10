@@ -19,18 +19,28 @@ import onnx
 import onnx.numpy_helper
 import torch
 
-from decision.eval.bundle import ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, convention_ids, noul_answer, proposed_rules, recall_answer, softmax
+from decision.eval.bundle import (ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, convention_ids, noul_answer, plan_default, proposed_rules,
+                                  recall_answer, softmax, turn_end_answer)
 from decision.train.asks import ASK_HEADS, ASK_QUESTIONS, ASK_TOKENIZER, ask_tokenizer, load_ask_model, read_jsonl
 from decision.train.calibrate import THRESHOLDS, calibrate_ask_heads, f1_threshold, fit_sigmoid_temperature, fit_temperature, sigmoid, unsure_below
-from decision.train.jobs import CONVERSATION_CLASSES, CONVERSATION_QUESTIONS, ENTRY_FIRST_TOKENS, SURFACE_CLASSES, SURFACE_QUESTIONS, WINDOW_QUESTIONS, first_tokens
-from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_text, decision_screen_text
+from decision.train.jobs import (CONVERSATION_CLASSES, CONVERSATION_QUESTIONS, ENTRY_FIRST_TOKENS, PLAN_QUESTIONS, SURFACE_CLASSES, SURFACE_QUESTIONS,
+                                 TURN_END_QUESTIONS, WINDOW_QUESTIONS, first_tokens)
+from decision.train.normalize import DECISION_TEXT_REPLACEMENTS, decision_candidate_text, decision_entry_text, decision_reply_text, decision_screen_text
 from decision.train.rules import CONVENTION_RULES, PRACTICES, load_rules
 
 SCHEMA = "fab7.sense.decision/2"
+# A plan default must lead the runner-up by this much (sense-harden spec/plan-pick.md §3).
+PLAN_MARGIN = 0.15
 NORMALIZER = "fab7.sense.decision.normalize/2"
 SCREEN_LAST_LINES = 15
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "dist" / "sense-d"
+GOLDEN_REPLIES = ["Done. The tests pass and the change is committed.",
+                  "Here is the plan:\n1. Add the parser.\n2. Test it.\nShould I proceed, or do you want changes first?"]
+GOLDEN_PLAN = {"ask": "implement plans/sync-engine", "candidates": {
+    "sync-engine": "sync-engine: Offline sync engine: Notes sync between devices when they reconnect.",
+    "auth-harden": "auth-harden: Harden sign-in: Rate limits and lockouts for the login flow.",
+    "release-1-2": "release-1-2: Release 1.2: Ship the sync engine and the new editor."}}
 GOLDEN_WINDOW = {"window": "+    for attempt in range(3):\n+        try:\n+            return upload(path)", "requirement": "Retry the upload up to three times"}
 
 
@@ -175,6 +185,17 @@ def fit_recall(logits: np.ndarray, labels: np.ndarray) -> dict[str, float]:
     return {"temperature": t, "flag_below": round(1.0 - f1_threshold(1.0 - p, 1 - np.asarray(labels)), 4)}
 
 
+def fit_turn_end(logits: np.ndarray, labels: np.ndarray) -> dict[str, float]:
+    """A temperature, and the probability at or above which a reply asks its person: the best F1 on asking replies."""
+    t = fit_sigmoid_temperature(np.asarray(logits), np.asarray(labels, dtype=np.float64))
+    return {"temperature": t, "sure": round(f1_threshold(sigmoid(np.asarray(logits) / t), np.asarray(labels)), 4)}
+
+
+def fit_plan(logits: np.ndarray, labels: np.ndarray) -> dict[str, float]:
+    """A temperature, and the sure cut a default must reach: the best F1 on the pairs that belong."""
+    return fit_turn_end(logits, labels)
+
+
 def base_heads() -> list[dict[str, Any]]:
     """Every head with its questions, before calibration."""
     ask = lambda name: {"name": name, "kind": ASK_HEADS[name][0], "text": "ask", "classes": ASK_HEADS[name][1], "questions": ASK_QUESTIONS[name]}
@@ -189,6 +210,9 @@ def base_heads() -> list[dict[str, Any]]:
         {"name": "ask_result", "kind": "derived", "classes": ASK_HEADS["ask_result"][1]},
         {"name": "rule_relevance", "kind": "noul_per_item", "text": "ask", "question_from": "rule.when", "convention": CONVENTION_RULES},
         {"name": "recall_net", "kind": "noul_per_item", "text": "window", "question_from": "requirement", "question_template": WINDOW_QUESTIONS[0]},
+        {"name": "turn_end", "kind": "noul", "text": "reply", "questions": TURN_END_QUESTIONS[:1]},
+        {"name": "plan", "kind": "noul_per_item", "text": "ask", "question_from": "plan.candidate", "question_template": PLAN_QUESTIONS[0],
+         "margin": PLAN_MARGIN},
     ]
 
 
@@ -218,6 +242,10 @@ def calibrate(bundle: DecisionBundle, by_job: dict[str, list[Any]]) -> dict[str,
     windows = by_job["recall_net"]
     logits = np.array([bundle.run(bundle.rows(w["text"], [w["question"]]))[0] for w in windows])
     out["recall_net"] = fit_recall(logits, np.array([int(w["label"]) for w in windows]))
+    for job, fit in (("turn_end", fit_turn_end), ("plan", fit_plan)):
+        examples = by_job[job]
+        logits = np.array([bundle.run(bundle.rows(e["text"], [e["question"]]))[0] for e in examples])
+        out[job] = fit(logits, np.array([int(e["label"]) for e in examples]))
     return out
 
 
@@ -266,6 +294,22 @@ def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: l
     rows.append({"head": "rule_relevance", "text": text, "task": answer["ask_task"], "effects": answer["ask_effects"], "rules": asked,
                  "input_ids": bundle.rows(text, list(asked.values())), "logits": {r: round(z, 6) for r, z in rule_logits.items()},
                  "expected": proposed_rules(spec, answer["ask_task"], answer["ask_effects"], rule_logits)})
+
+    for raw in GOLDEN_REPLIES:
+        text = decision_reply_text(raw)
+        rows.append({"head": "normalize", "kind": "reply", "raw": raw, "normalized": text})
+        logit = bundle.turn_end_logit(text)
+        p, asks = turn_end_answer(bundle.heads["turn_end"], logit)
+        rows.append({"head": "turn_end", "text": text, "input_ids": bundle.rows(text, bundle.heads["turn_end"]["questions"]),
+                     "logit": round(logit, 6), "expected": {"probability": p, "asks": asks}})
+
+    candidates = {slug: decision_candidate_text(c) for slug, c in GOLDEN_PLAN["candidates"].items()}
+    rows += [{"head": "normalize", "kind": "candidate", "raw": GOLDEN_PLAN["candidates"][s], "normalized": c} for s, c in candidates.items()]
+    plan_logits = bundle.plan_logits(GOLDEN_PLAN["ask"], candidates)
+    template = bundle.heads["plan"]["question_template"]
+    rows.append({"head": "plan", "text": GOLDEN_PLAN["ask"], "candidates": candidates,
+                 "input_ids": bundle.rows(GOLDEN_PLAN["ask"], [template.format(candidate=c) for c in candidates.values()]),
+                 "logits": {s: round(z, 6) for s, z in plan_logits.items()}, "expected": plan_default(bundle.heads["plan"], plan_logits)})
 
     w = GOLDEN_WINDOW
     question = bundle.heads["recall_net"]["question_template"].format(requirement=w["requirement"])

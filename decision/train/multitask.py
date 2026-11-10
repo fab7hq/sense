@@ -44,7 +44,8 @@ from decision.train.asks import (
     training_rows,
 )
 from decision.train.calibrate import THRESHOLDS, mean_jaccard, sigmoid
-from decision.train.jobs import choice_loss, entry_examples, example_rows, screen_examples, screens_with_checked_labels, window_examples
+from decision.train.jobs import (choice_loss, entry_examples, example_rows, plan_examples, screen_examples, screens_with_checked_labels, turn_end_examples,
+                                 window_examples)
 from decision.train.rules import CONVENTION_RULE_IDS, PRACTICES, convention_rules, load_rules, proposal_scores, rule_rows
 from decision.train.base import select_device
 
@@ -53,12 +54,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DECISION_DATASET = ROOT / "dataset"
 
 # Examples a step takes from each job: an Ask is 17 rows and its rules, a screen 8, an entry 5, a window 1.
-EXAMPLES_PER_BATCH = {"ask": 4, "surface": 8, "conversation": 12, "recall_net": 32}
+EXAMPLES_PER_BATCH = {"ask": 4, "surface": 8, "conversation": 12, "recall_net": 32, "turn_end": 32, "plan": 32}
 # The share of an epoch's question rows each smaller job is repeated up to beside the Ask, and the most
 # times any example repeats in an epoch (213 code windows would otherwise repeat about 170 times).
-MIN_ROW_SHARE = {"surface": 0.075, "conversation": 0.075, "recall_net": 0.05}
+MIN_ROW_SHARE = {"surface": 0.075, "conversation": 0.075, "recall_net": 0.05, "turn_end": 0.03, "plan": 0.08}
 MAX_REPEATS = 20
-FAMILIES = {"ask": ["ask"], "screen": ["surface", "conversation"], "windows": ["recall_net"]}
+FAMILIES = {"ask": ["ask"], "screen": ["surface", "conversation"], "windows": ["recall_net"], "turn_end": ["turn_end"], "plan": ["plan"]}
 FAMILIES["all"] = [job for jobs in FAMILIES.values() for job in jobs]
 ASK_QUESTION_ROWS = 17
 # Rule rows one part of an Ask batch holds at once, whole Asks at a time: a long Ask's ~45 rules each carry
@@ -378,6 +379,10 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
     if "recall_net" in jobs:
         windows = in_split(read_jsonl(labels / "window.jsonl") + read_jsonl(labels / "paper_window.jsonl"))
         by_job["recall_net"] = window_examples(windows)
+    for job, examples in (("turn_end", turn_end_examples), ("plan", plan_examples)):
+        if job in jobs:
+            path = labels / f"{job}.jsonl"
+            by_job[job] = examples(in_split(read_jsonl(path))) if path.exists() else []
     return by_job
 
 

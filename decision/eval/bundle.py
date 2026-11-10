@@ -55,6 +55,23 @@ def recall_answer(spec: dict[str, Any], logit: float) -> tuple[float, bool]:
     return p, p <= spec["flag_below"]
 
 
+def turn_end_answer(spec: dict[str, Any], logit: float) -> tuple[float, bool]:
+    """The probability that a reply asks its person, and whether it does: at or above the head's sure cut."""
+    p = float(sigmoid(logit / spec["temperature"]))
+    return round(p, 6), p >= spec["sure"]
+
+
+def plan_default(spec: dict[str, Any], logits: dict[str, float]) -> str | None:
+    """The plan an Ask's sheet holds by default: the top candidate, when at or above the sure cut and ahead of the
+    runner-up by the margin (sense-harden spec/plan-pick.md §3); otherwise none."""
+    probs = sorted(((float(sigmoid(z / spec["temperature"])), slug) for slug, z in logits.items()), reverse=True)
+    if not probs:
+        return None
+    top, slug = probs[0]
+    runner_up = probs[1][0] if len(probs) > 1 else 0.0
+    return slug if top >= spec["sure"] and top - runner_up >= spec["margin"] else None
+
+
 def convention_of(spec: dict[str, Any], task: list[str], effects: list[str]) -> set[str]:
     """The rules the manifest's convention decides from the Ask's task and effects."""
     on: set[str] = set()
@@ -125,6 +142,18 @@ class DecisionBundle:
         if not whens:
             return {}
         return dict(zip(whens, self.run(self.rows(text, list(whens.values()))).tolist()))
+
+    def turn_end_logit(self, reply: str) -> float:
+        """The turn-end head's logit for a reply already normalized as the head reads it."""
+        return float(self.run(self.rows(reply, self.heads["turn_end"]["questions"]))[0])
+
+    def plan_logits(self, ask: str, candidates: dict[str, str]) -> dict[str, float]:
+        """One row per candidate plan: the Ask's words, and the candidate's normalized text in the question."""
+        if not candidates:
+            return {}
+        template = self.heads["plan"]["question_template"]
+        logits = self.run(self.rows(ask, [template.format(candidate=c) for c in candidates.values()]))
+        return dict(zip(candidates, logits.tolist()))
 
     def recall_logit(self, window: str, requirement: str) -> float:
         question = self.heads["recall_net"]["question_template"].format(requirement=requirement)

@@ -10,7 +10,7 @@ from decision.eval.report import decision_report
 from decision.eval.verify import verify_decision_dir
 from decision.train.asks import DECISION_BASE, ask_tokenizer, new_ask_model, read_jsonl, save_ask_model
 from decision.train.export import export_decision_bundle, one_per_class
-from decision.train.jobs import entry_examples, screen_examples, window_examples
+from decision.train.jobs import entry_examples, plan_examples, screen_examples, turn_end_examples, window_examples
 from decision.train.multitask import DECISION_DATASET
 from decision.train.rules import PRACTICES, load_rules
 
@@ -21,6 +21,12 @@ WINDOWS = [
     {"requirement": "Log each failure", "window": "+ log.warning('failed: %s', err)", "explained": True},
     {"requirement": "Log each failure", "window": "+ return 42", "explained": False},
 ]
+REPLIES = [{"text": "Done. Tests pass.", "asks": False}, {"text": "Which plan do you want, A or B?", "asks": True},
+           {"text": "Committed.", "asks": False}, {"text": "Should I also update the docs?", "asks": True}]
+PLAN_PAIRS = [{"text": "implement plans/site", "candidate": "site: Site: The homepage.", "belongs": True},
+              {"text": "implement plans/site", "candidate": "weft: Weft: The app.", "belongs": False},
+              {"text": "fix the typo in the README", "candidate": "site: Site: The homepage.", "belongs": False},
+              {"text": "continue the homepage redesign", "candidate": "site: Site: The homepage.", "belongs": True}]
 
 
 def examples() -> dict:
@@ -34,6 +40,7 @@ def examples() -> dict:
                        {"rule": "practice.occam", "question": whens["practice.occam"], "relevant": i % 3 == 0}]
     return {"surface": screen_examples(frames), "conversation": entry_examples(entries, tokenizer),
             "ask": [{**a, "rules": rules(i)} for i, a in enumerate(asks)], "recall_net": window_examples(WINDOWS),
+            "turn_end": turn_end_examples(REPLIES), "plan": plan_examples(PLAN_PAIRS),
             "frames": [r["frame"] for r in frames], "entries": entries, "templates": templates, "whens": whens}
 
 
@@ -43,7 +50,7 @@ def built(tmp_path_factory):
     torch.manual_seed(0)
     save_ask_model(new_ask_model(DECISION_BASE), ckpt, {"epochs": 0})
     data = examples()
-    jobs = {k: data[k] for k in ("surface", "conversation", "ask", "recall_net")}
+    jobs = {k: data[k] for k in ("surface", "conversation", "ask", "recall_net", "turn_end", "plan")}
     out = tmp_path_factory.mktemp("bundle")
     export_decision_bundle(ckpt, out, jobs, data["frames"], data["entries"], data["templates"], data["whens"])
     return out, jobs
@@ -109,7 +116,13 @@ def test_verify_catches_a_golden_logit_off_by_more_than_1e_4(built, tmp_path):
 
 def test_the_report_reads_every_head_as_weft_does(built):
     bundle_dir, jobs = built
-    report = decision_report(bundle_dir, jobs)
-    assert report["rows_per_call"] == {"screen": 7, "entry": 5, "ask": 17, "window": 1}
+    rows = [{"harness": "codex", **r} for r in REPLIES]
+    plans = [{"slug": "site", "title": "Site", "candidate": "site: Site: The homepage."}, {"slug": "weft", "title": "Weft", "candidate": "weft: Weft: The app."}]
+    report = decision_report(bundle_dir, {**jobs, "turn_end_rows": rows,
+                                          "plan_rows": [{"text": "implement plans/site", "plans": plans, "truth": "site", "case": "names_plan"}]})
+    assert report["S3_turn_end"]["head"] == "turn_end" and report["S3_turn_end"]["by_harness"]["codex"]["rows"] == 4
+    assert report["S6_plan_pick"]["head"]["by_case"]["names_plan"]["right"] + report["S6_plan_pick"]["head"]["by_case"]["names_plan"]["none"] + report["S6_plan_pick"]["head"]["by_case"]["names_plan"]["wrong"] == 1
+    assert report["cpu_latency_ms"]["plan"]["candidates"] == 2
+    assert report["rows_per_call"] == {"screen": 7, "entry": 5, "ask": 17, "window": 1, "reply": 1, "plan": "one per candidate"}
     assert 0 <= report["surface"]["accuracy"] <= 1 and 0 <= report["ask"]["rule_jaccard"] <= 1
     assert report["recall_net"]["windows"] == 4 and report["cpu_latency_ms"]["screen"]["p50"] > 0
