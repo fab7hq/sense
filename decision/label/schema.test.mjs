@@ -8,6 +8,7 @@ import {
   validateFramesJsonlFile,
   validateTranscriptRow,
   validateTranscriptJsonlFile,
+  validateLabelRow,
 } from './schema.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -90,4 +91,21 @@ test('validateTranscriptRow and validateTranscriptJsonlFile validate sample tran
 
   assert.ok(validateTranscriptRow(null).length > 0);
   assert.ok(validateTranscriptRow({}).length > 0);
+});
+
+test('a turn_end row is one last agent reply, labelled asks or not', () => {
+  const row = {kind: 'turn_end', id: 't_1', harness: 'antigravity', text: 'Decisions to Confirm … approve to proceed?', asks: true, source: 'harness', split: 'test'};
+  assert.deepEqual(validateLabelRow(row), []);
+  assert.ok(validateLabelRow({...row, asks: 'yes'}).some(e => e.includes('asks')));
+  assert.ok(validateLabelRow({...row, text: ''}).some(e => e.includes('text')));
+  assert.ok(validateLabelRow({...row, harness: undefined}).some(e => e.includes('harness')));
+});
+
+test('a plan row is one Ask × one candidate plan, labelled belongs or not, with the Ask\'s case kind', () => {
+  const row = {kind: 'plan', id: 'p_1', ask: 'a_1', text: 'implement plans/site', plan: 'site', title: 'Site',
+               candidate: 'site: Site: The homepage.', belongs: true, case: 'names_plan', source: 'harness', split: 'test'};
+  assert.deepEqual(validateLabelRow(row), []);
+  assert.ok(validateLabelRow({...row, belongs: 1}).some(e => e.includes('belongs')));
+  assert.ok(validateLabelRow({...row, case: 'maybe'}).some(e => e.includes('case')));
+  assert.ok(validateLabelRow({...row, candidate: ''}).some(e => e.includes('candidate')));
 });

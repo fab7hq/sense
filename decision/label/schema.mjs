@@ -304,7 +304,24 @@ function checkWindow(errors, row) {
   if (typeof row.explained !== 'boolean') errors.push('explained must be boolean');
 }
 
-const KIND_CHECKS = {ask: checkAsk, rule: checkRule, window: checkWindow};
+/** The case kinds an Ask's plan pick is reported by (plans/sense-harden/spec/cases.md, S6). */
+export const PLAN_CASES = ['names_plan', 'continues', 'new_plan', 'shares_words', 'unrelated'];
+
+function checkTurnEnd(errors, row) {
+  if (!isText(row.harness)) errors.push('harness must be a non-empty string');
+  if (!isText(row.text)) errors.push('text must be a non-empty string');
+  if (typeof row.asks !== 'boolean') errors.push('asks must be boolean');
+}
+
+function checkPlan(errors, row) {
+  for (const field of ['ask', 'text', 'plan', 'title', 'candidate']) {
+    if (!isText(row[field])) errors.push(`${field} must be a non-empty string`);
+  }
+  if (typeof row.belongs !== 'boolean') errors.push('belongs must be boolean');
+  if (!PLAN_CASES.includes(row.case)) errors.push(`unknown case=${row.case}`);
+}
+
+const KIND_CHECKS = {ask: checkAsk, rule: checkRule, window: checkWindow, turn_end: checkTurnEnd, plan: checkPlan};
 
 export function validateLabelRow(row) {
   if (!row || typeof row !== 'object') return ['row must be an object'];
