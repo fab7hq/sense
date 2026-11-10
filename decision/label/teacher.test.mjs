@@ -482,3 +482,11 @@ test('a screen still running its turn reads working, though the hook already say
   assert.equal(labelFrameDeterministic(frame('turn_ended', idle, 'grok')).class_name, 'idle_ready');
   assert.equal(labelFrameDeterministic(frame('ready', ['? for shortcuts'])).class_name, 'idle_ready');
 });
+
+test("Grok's permission menu reads waiting while its hooks say working", () => {
+  const frame = lines => ({harness: 'grok', scenario: 'permission_prompt', trigger: 'settled', hook: {hook_state: 'working'}, screen: {bottom_lines: lines}});
+  const menu = ['  ┃  1 (●) Yes, and don\'t ask again for anything (always-approve mode)', '  ┃  2 (○) Always allow: false', '  ┃  3 (○) Yes, proceed',
+                '  ┃  4 (○) No, reject (type to add feedback)', '  ┃  5 (○) Never allow: false', '  ↑/↓:choose  │  Ctrl+c:cancel  │  Esc:scrollback'];
+  assert.equal(labelFrameDeterministic(frame(menu)).class_name, 'waiting_permission');
+  assert.equal(labelFrameDeterministic(frame(['  ⠸ Responding… 0.0s', '  │ ❯  │', '  Shift+Tab:mode  │  Ctrl+c:cancel'])).class_name, 'working');
+});

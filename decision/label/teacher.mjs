@@ -193,12 +193,12 @@ export function labelFrameDeterministic(frame, idx = 0) {
     className = 'error_or_limit';
     ambiguous = true;
   } else if (hookState === 'working') {
-    // Un-hooked Antigravity permission prompt blindspot: hook_state stays 'working' while approval menu is shown.
-    // Its question sits above options that wrap on a narrow screen, so more lines are read than for the footer.
+    // Antigravity, and Grok before 1.0.77, fire no hook for a permission prompt: hook_state stays 'working' while the
+    // menu is shown. Its question sits above options that wrap on a narrow screen, so more lines are read than for the footer.
     const promptTail = lines.filter(line => line.trim() !== '').slice(-12).join('\n');
     if (
-      frame.harness === 'antigravity' &&
-      /Allow execution|Do you want to proceed\?|Approve tool|Run this command\?|\[y\/n\]|1\.\s*(Yes|Allow|Run)/i.test(
+      (frame.harness === 'antigravity' || frame.harness === 'grok') &&
+      /Allow execution|Do you want to proceed\?|Approve tool|Run this command\?|\[y\/n\]|1\.\s*(Yes|Allow|Run)|Yes, proceed|No, reject/i.test(
         promptTail
       ) &&
       !/◦ Working|◦ Thinking|◦ Generating|⣷|⣟|Running command:/i.test(bottomTail)
