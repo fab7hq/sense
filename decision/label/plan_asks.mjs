@@ -2,8 +2,10 @@
  *  asked (from git and the plans on disk), as the plan head's candidates (plans/sense-harden/spec/plan-pick.md §1).
  *
  *    node decision/label/plan_asks.mjs <private-dir> --since 2026-10-27 <workspace>...
+ *    node decision/label/plan_asks.mjs <private-dir> --typed <intents.jsonl> <claude-projects-dir> <workspace>
  *
- *  Writes <private-dir>/queue/plan_asks.jsonl.
+ *  Writes <private-dir>/queue/plan_asks.jsonl, or for `--typed` (the requests typed in the workspace's Claude Code
+ *  sessions, as the labelling queue holds them) <private-dir>/queue/plan_typed.jsonl.
  */
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -62,6 +64,15 @@ export function plansAt(ws, ms) {
   });
 }
 
+const typedText = content =>
+  (typeof content === 'string' ? content : Array.isArray(content) ? content.filter(c => c.type === 'text').map(c => c.text).join(' ') : '').trim();
+
+/** When words were typed in a Claude Code session: the first user row with them, in ms; null if none. */
+export function typedAt(rows, text) {
+  const row = rows.find(r => r.type === 'user' && typedText(r.message?.content) === text.trim());
+  return row ? Date.parse(row.timestamp) : null;
+}
+
 /** The workspace's Asks made at or after `sinceMs`, with their plans then. */
 export function planAsks(ws, sinceMs) {
   const asks = path.join(ws, '.fab7', 'rf', 'asks');
@@ -75,7 +86,49 @@ export function planAsks(ws, sinceMs) {
     .filter(a => a.text);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** A session file's user rows, read in chunks: a long session's file can pass Node's largest string. */
+function userRows(file) {
+  if (!fs.existsSync(file)) return [];
+  const rows = [];
+  const fd = fs.openSync(file, 'r');
+  const buf = Buffer.alloc(1 << 24);
+  let rest = '';
+  for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+    const lines = (rest + buf.toString('utf8', 0, n)).split('\n');
+    rest = lines.pop();
+    for (const line of lines) {
+      if (!line.includes('"type":"user"')) continue;
+      try { rows.push(JSON.parse(line)); } catch { /* a torn line */ }
+    }
+  }
+  fs.closeSync(fd);
+  return rows;
+}
+
+/** The requests typed in the workspace's Claude Code sessions, each with its time and the plans held then. */
+export function typedAsks(intents, projectsDir, ws) {
+  const folder = ws.replaceAll('/', '-');
+  const sessions = new Map();
+  return intents
+    .filter(i => i.from.startsWith(`claude:${folder}/`))
+    .map(i => {
+      const file = path.join(projectsDir, `${i.from.slice('claude:'.length)}.jsonl`);
+      if (!sessions.has(file)) sessions.set(file, userRows(file));
+      const at = typedAt(sessions.get(file), i.text);
+      return at && {id: i.id, text: i.text, from: i.from, workspace: path.basename(ws), time: new Date(at).toISOString(), plans: plansAt(ws, at)};
+    })
+    .filter(Boolean);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[3] === '--typed') {
+  const [privateDir, , intentsFile, projectsDir, ws] = process.argv.slice(2);
+  const intents = fs.readFileSync(intentsFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+  const rows = typedAsks(intents, projectsDir, path.resolve(ws));
+  const out = path.join(openPrivateDir(privateDir), 'queue', 'plan_typed.jsonl');
+  fs.writeFileSync(out, rows.map(r => JSON.stringify(r)).join('\n') + '\n', {mode: 0o600});
+  const sizes = rows.map(r => r.plans.length);
+  console.log(`${rows.length} typed requests -> ${out}; plans per request ${Math.min(...sizes)}–${Math.max(...sizes)}, ${sizes.filter(n => n >= 20).length} with 20+`);
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [privateDir, flag, since, ...workspaces] = process.argv.slice(2);
   if (!privateDir || flag !== '--since' || !since || workspaces.length === 0) {
     console.error('usage: plan_asks.mjs <private-dir> --since <YYYY-MM-DD> <workspace>...');

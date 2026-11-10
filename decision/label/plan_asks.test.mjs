@@ -47,3 +47,14 @@ test('a plan on disk that was not yet committed counts from when its plan.md was
   assert.deepEqual(plansAt(ws, made - 60000), []);
   fs.rmSync(ws, {recursive: true});
 });
+
+test("a typed request's time is its first user row's with the same words", async () => {
+  const {typedAt} = await import('./plan_asks.mjs');
+  const rows = [
+    {type: 'user', timestamp: '2026-11-01T10:00:00Z', message: {content: 'earlier words'}},
+    {type: 'user', timestamp: '2026-11-02T09:30:00Z', message: {content: [{type: 'text', text: '  plan the update  '}]}},
+    {type: 'user', timestamp: '2026-11-03T09:30:00Z', message: {content: 'plan the update'}},
+  ];
+  assert.equal(typedAt(rows, 'plan the update'), Date.parse('2026-11-02T09:30:00Z'));
+  assert.equal(typedAt(rows, 'never typed'), null);
+});
