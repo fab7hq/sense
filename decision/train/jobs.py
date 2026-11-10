@@ -113,7 +113,15 @@ def screens_with_checked_labels(rows: list[dict[str, Any]], checked: dict[str, s
 
 
 def screen_examples(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [choice_example("surface", decision_screen_text(r["frame"]), SURFACE_QUESTIONS, r["class_name"]) for r in rows]
+    """Each screen's example, with where it came from for the report's breakdowns."""
+    return [{**choice_example("surface", decision_screen_text(r["frame"]), SURFACE_QUESTIONS, r["class_name"]), "meta": screen_meta(r)}
+            for r in rows]
+
+
+def screen_meta(row: dict[str, Any]) -> dict[str, Any]:
+    f = row["frame"]
+    return {"harness": f.get("harness"), "version": f.get("host_version", "unknown"), "scenario": f.get("scenario"), "launch": row.get("scenario_id"),
+            "ms": f.get("timestamp_ms", 0), "step": f.get("step_index", 0)}
 
 
 def entry_examples(rows: list[dict[str, Any]], tokenizer: Tokenizer) -> list[dict[str, Any]]:
