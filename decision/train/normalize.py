@@ -104,6 +104,7 @@ DECISION_TEXT_REPLACEMENTS: dict[str, str] = {
     "╭": "+",
     "╮": "+",
     "╌": "-",
+    "\u2011": "-",
     "╸": "-",
     "╺": "-",
     "⇣": "[down]",
