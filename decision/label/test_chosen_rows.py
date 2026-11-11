@@ -43,3 +43,14 @@ def test_a_goal_with_a_chosen_plan_works_that_plan():
     answers = [{"id": "c", "reader": r, "task": ["implement"], "effects": ["write"], "rules": []} for r in ("claude", "grok")]
     [ask], _, _ = answers_to_rows(items, answers, [])
     assert ask["result"] == "workspace_change" and ask["text"].startswith("Chosen route: goal. Chosen plan: auth: Harden: x.. ")
+
+
+def test_a_reader_counts_once_and_an_item_with_one_reader_goes_to_review():
+    items = {"c1": {"id": "c1", "from": "a1", "words": "fix the crash", "route": "direct", "split": "train"},
+             "c2": {"id": "c2", "from": "a2", "words": "fix the typo", "route": "direct", "split": "train"}}
+    same = {"task": ["implement"], "effects": ["read", "write", "execute"], "rules": []}
+    answers = [{"id": "c1", "reader": "m1", **same}, {"id": "c1", "reader": "m1", **same},
+               {"id": "c2", "reader": "m1", "dropped": "not answered"}, {"id": "c2", "reader": "m1", **same}]
+    asks, _, review = answers_to_rows(items, answers, [])
+    assert asks == []
+    assert sorted(r["id"] for r in review) == ["c1", "c2"]

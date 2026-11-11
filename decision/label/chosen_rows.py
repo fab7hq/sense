@@ -47,14 +47,15 @@ def queue_items(asks: list[dict[str, Any]], plan_asks: list[dict[str, Any]], siz
 
 def answers_to_rows(items: dict[str, dict[str, Any]], answers: list[dict[str, Any]], asked_rules: list[str]):
     """Ask and rule rows where two readers agree on the task and effects; rules only where they agree."""
-    by_item: dict[str, list[dict[str, Any]]] = {}
+    by_item: dict[str, dict[str, dict[str, Any]]] = {}
     for a in answers:
         if "dropped" not in a:
-            by_item.setdefault(a["id"], []).append(a)
+            by_item.setdefault(a["id"], {})[a["reader"]] = a
     asks, rules, review = [], [], []
-    for item_id, got in by_item.items():
-        item = items[item_id]
+    for item_id, by_reader in by_item.items():
+        item, got = items[item_id], list(by_reader.values())
         if len(got) < 2:
+            review.append({**item, "answers": got})
             continue
         a, b = got[:2]
         if set(a["task"]) != set(b["task"]) or set(a["effects"]) != set(b["effects"]):
