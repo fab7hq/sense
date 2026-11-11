@@ -3,6 +3,7 @@ from decision.eval.report import (
     bm25_plan,
     fresh_pane_suite,
     lists_items,
+    newest_version,
     plan_suite,
     held_out,
     route_suite,
@@ -146,3 +147,7 @@ def test_only_asks_recorded_since_2026_10_27_get_their_own_line():
     assert lines("ask_01M6ESJYFWXH70JS209G6WX9XS") == ["harness", "real since 2026-10-27"]
     assert lines("ask_01M403NWAP5152YS14MJH83110") == ["harness"]
     assert lines("claude:7f3e-session-line-12") == ["harness"], "a typed message from a transcript, not an Ask record"
+
+
+def test_the_newest_version_skips_a_fixtures_placeholder():
+    assert newest_version("codex", ["codex-cli 0.163.0", "codex-1.0", "codex-cli 0.167.0"]) == "codex-cli 0.167.0"

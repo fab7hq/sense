@@ -35,6 +35,22 @@ before the run, never during it. What each label means is in
 
 ## Training
 
+- **0. Coverage before training** (the owner, 2026-11-11). `python -m decision.eval.coverage
+  ~/.fab7/sense-private/labels` counts the held-out rows for each named behaviour in
+  `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class and per case kind.
+  - It needs no model, and it runs on the splits as they will be trained.
+  - It must pass before the local run, and again before any paid run. A shortfall is fixed with
+    data (HostLab observation, the owner's sessions, generation), never with a lower minimum.
+  - Each minimum is set in `coverage.py`. A new named behaviour or harness gets its minimum
+    in the same change.
+  - On 2026-11-11, 0.2.0 was trained without this check. Its splits, which keep whole sessions,
+    transcripts and workspaces together, left these gaps in the test split:
+    - no 20+ plan workspace;
+    - turn ends from Claude Code only;
+    - 13 Antigravity permission frames;
+    - no Grok idle frames.
+
+    So five named behaviours could not be shown after the paid run.
 - **a. A partial local run first.** Train on the Mac with `--max-steps 300`, then export and
   `verify.py`, through the same code path as the real run.
   - It must end with zero runtime errors, every failure counted with its cause.

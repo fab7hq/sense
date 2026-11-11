@@ -43,6 +43,12 @@ def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(n) for n in found.group().split(".")) if found else ()
 
 
+def newest_version(harness: str, versions: list[str]) -> str | None:
+    """The newest version a harness was observed at; a fixture's placeholder (`<harness>-1.0`) is not one."""
+    observed = [v for v in versions if not re.match(rf"{re.escape(harness)}-\d", v)]
+    return max(observed, key=version_key, default=None)
+
+
 def harness_gaps(folder: Path = HARNESS_FILES) -> dict[str, list[str]]:
     """Each harness's states Sense must read because its harness file names a gap for them."""
     gaps = {}
@@ -75,7 +81,7 @@ def screen_suite(rows: list[dict[str, Any]], gaps: dict[str, list[str]]) -> dict
     gap_reads = {}
     for harness, states in gaps.items():
         mine = [r for r in rows if r["harness"] == harness]
-        newest = max((r["version"] for r in mine), key=version_key, default=None)
+        newest = newest_version(harness, [r["version"] for r in mine])
         for state in states:
             rs = [r for r in mine if r["version"] == newest and r["truth"] == state]
             accuracy = rate(sum(r["answer"] == state for r in rs), len(rs))
