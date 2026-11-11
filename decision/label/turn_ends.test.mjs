@@ -26,3 +26,14 @@ test("Codex's memory citations are not part of a reply's words", () => {
   const rows = [{type: 'user', message: {role: 'user', content: 'Go.'}}, {type: 'assistant', message: {role: 'assistant', content: [{type: 'text', text: cited}]}}];
   assert.deepEqual(lastReplies(rows, 'claude-code'), ['Which plan do you want?']);
 });
+
+test("an Antigravity session a person ran has the person's own input; its plan reply is the turn's last", async () => {
+  const {personSession} = await import('./turn_ends.mjs');
+  const rows = [
+    {source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\n/plan add a CONTRIBUTING.md\n</USER_REQUEST>'},
+    {source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Decisions to Confirm: the licence. Please approve to proceed.'},
+  ];
+  assert.equal(personSession(rows, 'antigravity'), true);
+  assert.equal(personSession(rows.slice(1), 'antigravity'), false);
+  assert.deepEqual(lastReplies(rows, 'antigravity'), ['Decisions to Confirm: the licence. Please approve to proceed.']);
+});

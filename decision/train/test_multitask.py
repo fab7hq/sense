@@ -153,3 +153,12 @@ def test_training_can_stop_early_and_reports_its_progress(capsys):
     assert [l["step"] for l in lines] == [1, 2, 3]
     assert lines[-1]["total_steps"] > 3
     assert all(l["loss"] > 0 and l["rows_per_second"] > 0 and l["eta_seconds"] >= 0 for l in lines)
+
+
+def test_a_cell_the_labels_move_to_test_is_test_and_the_rest_keep_their_hash_split(tmp_path):
+    from decision.train.multitask import scenario_buckets, scenario_split_bucket
+    (tmp_path / "screen_split.jsonl").write_text('{"scenario_id": "agy:permission_prompt:r1:120x40", "split": "test"}\n')
+    bucket = scenario_buckets(tmp_path)
+    assert bucket("agy:permission_prompt:r1:120x40") == "test"
+    assert bucket("agy:permission_prompt:r2:120x40") == scenario_split_bucket("agy:permission_prompt:r2:120x40")
+    assert scenario_buckets(tmp_path / "none")("x:y:z:1x1") == scenario_split_bucket("x:y:z:1x1")

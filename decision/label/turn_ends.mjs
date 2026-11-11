@@ -1,9 +1,9 @@
 /** The last agent reply of every turn, the `turn_end` head's text (plans/sense-harden/spec/turn-end.md §1), one row
  *  per distinct reply, waiting for its `asks` label: every reply in HostLab's observe transcripts, and a sample of the
- *  person's own Claude Code and Codex sessions changed since a day.
+ *  person's own Claude Code, Codex and Antigravity sessions changed since a day.
  *
  *    node decision/label/turn_ends.mjs <out.jsonl> <observe-runs-dir> [--claude <projects-dir>] [--codex <sessions-dir>]
- *         [--since 2026-10-27] [--per-harness 60]
+ *         [--agy <~/.gemini/antigravity-cli/brain>] [--since 2026-10-27] [--per-harness 60]
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -33,9 +33,11 @@ export function lastReplies(rawRows, harness) {
   return replies;
 }
 
-/** A session a person ran: Codex from its TUI, Claude Code from its CLI (not a judge or a script). */
+/** A session a person ran: Codex from its TUI, Claude Code from its CLI (not a judge or a script), Antigravity with the
+ *  person's own input. */
 export function personSession(rawRows, harness) {
   if (harness === 'codex') return rawRows[0]?.payload?.originator === 'codex-tui';
+  if (harness === 'antigravity') return rawRows.some(r => r.source === 'USER_EXPLICIT');
   return rawRows.some(r => r.type === 'user' && r.entrypoint === 'cli');
 }
 
@@ -69,7 +71,7 @@ const arg = (name, fallback) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [out, runsDir] = process.argv.slice(2);
   if (!out || !runsDir || runsDir.startsWith('--')) {
-    console.error('usage: turn_ends.mjs <out.jsonl> <observe-runs-dir> [--claude <dir>] [--codex <dir>] [--since YYYY-MM-DD] [--per-harness N]');
+    console.error('usage: turn_ends.mjs <out.jsonl> <observe-runs-dir> [--claude <dir>] [--codex <dir>] [--agy <dir>] [--since YYYY-MM-DD] [--per-harness N]');
     process.exit(2);
   }
   const since = Date.parse(`${arg('since', '2026-10-27')}T00:00:00Z`);
@@ -88,14 +90,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const harness = HARNESSES.find(h => cell.startsWith(h)) ?? 'unknown';
     add(lastReplies(readRows(file), harness), harness, `observe:${path.relative(runsDir, file)}`);
   }
-  for (const [flag, harness] of [['claude', 'claude-code'], ['codex', 'codex']]) {
+  // Each harness's own session files: Antigravity keeps one transcript per conversation, named by its folder.
+  const sessions = [
+    ['claude', 'claude-code', (name, full) => name.endsWith('.jsonl') && !full.includes('/subagents/'), file => path.basename(file)],
+    ['codex', 'codex', name => name.endsWith('.jsonl'), file => path.basename(file)],
+    ['agy', 'antigravity', (name, full) => name === 'transcript.jsonl' && full.includes('/.system_generated/'),
+      file => path.basename(path.resolve(file, '../../..'))],
+  ];
+  for (const [flag, harness, wanted, name] of sessions) {
     const dir = arg(flag);
     if (!dir) continue;
-    const recent = files(dir, (name, full) => name.endsWith('.jsonl') && fs.statSync(full).mtimeMs >= since && !full.includes('/subagents/'));
+    const recent = files(dir, (n, full) => wanted(n, full) && fs.statSync(full).mtimeMs >= since);
     const replies = [];
     for (const file of recent.sort()) {
       const raw = readRows(file);
-      if (personSession(raw, harness)) replies.push(...lastReplies(raw, harness).map(text => [text, `${flag}:${path.basename(file)}`]));
+      if (personSession(raw, harness)) replies.push(...lastReplies(raw, harness).map(text => [text, `${flag}:${name(file)}`]));
     }
     for (const [text, from] of sample(replies, perHarness)) add([text], harness, from);
   }

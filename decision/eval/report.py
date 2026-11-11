@@ -114,6 +114,11 @@ def fresh_pane_suite(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"by_harness": dict(by_harness), "named": {"S2.a": {"holds": settled_ready}, "S2.b": {"holds": none_early}}}
 
 
+def approve_reply(t: dict[str, Any]) -> bool:
+    """S3.a's row: Antigravity's plan reply ending "approve to proceed", which asks."""
+    return t["harness"] == "antigravity" and bool(t["asks"]) and "approve to proceed" in t["text"].lower()
+
+
 def turn_end_suite(head: Any, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """S3: last replies, asks or reports; `answer` is True, False or "unsure" (below the sure cut)."""
     if head is None:
@@ -126,7 +131,7 @@ def turn_end_suite(head: Any, rows: list[dict[str, Any]]) -> dict[str, Any]:
         by_harness[harness] = {"precision": rate(sum(r["asks"] for r in said_asks), len(said_asks)),
                                "recall": rate(sum(r["answer"] is True for r in asking), len(asking)),
                                "unsure_rate": rate(sum(r["answer"] == "unsure" for r in rs), len(rs)), "rows": len(rs)}
-    approve = [r for r in rows if r["harness"] == "antigravity" and r["asks"] and "approve to proceed" in r["text"].lower()]
+    approve = [r for r in rows if approve_reply(r)]
     return {"head": "turn_end", "by_harness": by_harness, "named": {
         "S3.a": {"holds": all(r["answer"] is True for r in approve) if approve else None, "rows": len(approve)},
         "S3.b": {"holds": not any(r["answer"] is True for r in rows if not r["asks"])},

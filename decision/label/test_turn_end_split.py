@@ -21,3 +21,10 @@ def test_each_harness_test_split_gets_asking_and_reporting_replies_and_a_transcr
 def test_the_same_rows_get_the_same_splits():
     rows = [reply("agy", i % 2 == 0, f"t{i}") for i in range(20)]
     assert [r["split"] for r in assign_splits(rows, need=3)] == [r["split"] for r in assign_splits(list(reversed(rows)), need=3)][::-1]
+
+
+def test_a_transcript_holding_a_named_case_goes_to_test_first():
+    rows = [reply("antigravity", i % 2 == 0, f"agy-t{i}") for i in range(40)]
+    rows.append({**reply("antigravity", True, "owner-plan"), "text": "Decisions to Confirm: OD-1. Approve to proceed?"})
+    out = assign_splits(rows, need=2)
+    assert next(r["split"] for r in out if r["from"] == "owner-plan") == "test"

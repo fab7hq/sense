@@ -13,11 +13,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from decision.eval.report import (FRESH_SCENARIOS, HARNESS_FILES, NONE_CASES, harness_gaps, held_out, lists_items, newest_version,
+from decision.eval.report import (FRESH_SCENARIOS, approve_reply, HARNESS_FILES, NONE_CASES, harness_gaps, held_out, lists_items, newest_version,
                                   plan_pick_rows)
 from decision.train.asks import ask_tokenizer, read_jsonl
 from decision.train.jobs import SURFACE_CLASSES
-from decision.train.multitask import DECISION_DATASET, FAMILIES, load_jobs, scenario_split_bucket, unseen_in_training
+from decision.train.multitask import DECISION_DATASET, FAMILIES, load_jobs, scenario_buckets, unseen_in_training
 from decision.train.rules import CONVENTION_RULE_IDS, convention_rules
 
 # Each minimum is the held-out rows one check needs; a new named behaviour or harness gets its minimum here.
@@ -58,7 +58,7 @@ def checks(screens: list[dict[str, Any]], entries: list[dict[str, Any]], asks: l
         for answer, said in ((True, "asks"), (False, "reports")):
             have = sum(t["harness"] == h and t["asks"] is answer for t in turn_ends)
             out.append(check(f"S3 turn ends: {h} {said}", have, MIN["turn_ends_per_harness_and_answer"]))
-    approve = sum(t["harness"] == "antigravity" and t["asks"] and "approve to proceed" in t["text"].lower() for t in turn_ends)
+    approve = sum(approve_reply(t) for t in turn_ends)
     out.append(check("S3.a antigravity approve to proceed", approve, MIN["approve_replies"]))
     routes = Counter(a["route"] for a in asks)
     out += [check(f"S4 route: {r}", routes[r], MIN["asks_per_route"]) for r in ROUTES]
@@ -82,9 +82,10 @@ def held_out_rows(labels: Path) -> dict[str, Any]:
     train = load_jobs(labels, FAMILIES["all"], "train", tokenizer)
     test, _ = unseen_in_training(load_jobs(labels, FAMILIES["all"], "test", tokenizer), train)
     entries = read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl")
+    bucket_of = scenario_buckets(labels)
     return {
         "screens": [{**e["meta"], "truth": SURFACE_CLASSES[e["answer"]]} for e in test["surface"]],
-        "entries": [e for e in entries if scenario_split_bucket(e["scenario_id"]) == "test"],
+        "entries": [e for e in entries if bucket_of(e["scenario_id"]) == "test"],
         "asks": test["ask"],
         "turn_ends": held_out(labels, "turn_end"),
         "plan_asks": plan_pick_rows(held_out(labels, "plan")),

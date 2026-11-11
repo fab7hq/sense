@@ -341,6 +341,14 @@ def scenario_split_bucket(scenario_id: str) -> str:
     return "test"
 
 
+def scenario_buckets(labels: Path):
+    """Each scenario cell's split: test when the labels moved it there (`screen_split.jsonl`, made by
+    `decision.label.screen_split`), else its hash split."""
+    path = labels / "screen_split.jsonl"
+    moved = {r["scenario_id"]: r["split"] for r in read_jsonl(path)} if path.exists() else {}
+    return lambda scenario_id: moved.get(scenario_id) or scenario_split_bucket(scenario_id)
+
+
 def missing_jobs(by_job: dict[str, list[Any]], jobs: list[str]) -> list[str]:
     return [job for job in jobs if not by_job.get(job)]
 
@@ -362,6 +370,7 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
     by_job: dict[str, list[Any]] = {}
     asks = training_rows(labels)
     bucket = {"train": "train", "calibration": "cal", "test": "test"}[split]
+    bucket_of = scenario_buckets(labels)
     in_split = lambda rows: [r for r in rows if r["split"] == split]
     if "ask" in jobs:
         whens = load_rules(PRACTICES)
@@ -372,10 +381,10 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
         by_job["ask"] = [{**r, "rules": rules_of.get(r["id"], [])} for r in in_split(asks) if split == "train" or is_real(r)]
     if "surface" in jobs:
         rows, _ = screens_with_checked_labels(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"), checked_screens(labels), pending_screens(labels))
-        by_job["surface"] = screen_examples([r for r in rows if scenario_split_bucket(r["scenario_id"]) == bucket])
+        by_job["surface"] = screen_examples([r for r in rows if bucket_of(r["scenario_id"]) == bucket])
     if "conversation" in jobs:
         rows = read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl")
-        by_job["conversation"] = entry_examples([r for r in rows if scenario_split_bucket(r["scenario_id"]) == bucket], tokenizer)
+        by_job["conversation"] = entry_examples([r for r in rows if bucket_of(r["scenario_id"]) == bucket], tokenizer)
     if "recall_net" in jobs:
         windows = in_split(read_jsonl(labels / "window.jsonl") + read_jsonl(labels / "paper_window.jsonl"))
         by_job["recall_net"] = window_examples(windows)

@@ -3,8 +3,8 @@ replies that ask and `need` that report, so S3 can be shown on every harness (se
 
     python -m decision.label.turn_end_split <turn_end.jsonl>
 
-Transcripts are taken in the order of their digest: test first until it holds what it needs, then calibration
-until it holds 15 % of the harness's replies, then train.
+A transcript holding a named case's row (S3.a) goes to test. The rest are taken in the order of their digest: test
+first until it holds what it needs, then calibration until it holds 15 % of the harness's replies, then train.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from decision.eval.coverage import MIN
+from decision.eval.report import approve_reply
 
 CALIBRATION_SHARE = 0.15
 
@@ -29,10 +30,11 @@ def assign_splits(rows: list[dict[str, Any]], need: int = MIN["turn_ends_per_har
         for r in mine:
             groups[r["from"]].append(r)
         asks = reports = calibration = 0
-        for transcript in sorted(groups, key=lambda t: hashlib.sha256(t.encode()).hexdigest()):
+        named_first = lambda t: (not any(approve_reply(r) for r in groups[t]), hashlib.sha256(t.encode()).hexdigest())
+        for transcript in sorted(groups, key=named_first):
             group = groups[transcript]
             g_asks = sum(r["asks"] for r in group)
-            if (asks < need and g_asks) or (reports < need and len(group) > g_asks):
+            if any(approve_reply(r) for r in group) or (asks < need and g_asks) or (reports < need and len(group) > g_asks):
                 split_of[transcript], asks, reports = "test", asks + g_asks, reports + len(group) - g_asks
             elif calibration < CALIBRATION_SHARE * len(mine):
                 split_of[transcript], calibration = "calibration", calibration + len(group)
