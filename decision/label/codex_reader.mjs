@@ -5,15 +5,17 @@
  *  gpt-6-luna …)". Its answers are added to `<readings-dir>/teacher_codex.jsonl`, one line per text; texts already
  *  answered are skipped, so a run that stops can go on.
  *
- *    bin/hostlab sample node <sense>/decision/label/codex_reader.mjs <screen_texts.jsonl> <readings-dir> [--limit N]
- *         [--only <sha-list.json>] [--batch 20] [--model gpt-6-luna]
+ *    bin/hostlab sample node <sense>/decision/label/codex_reader.mjs <texts.jsonl> <readings-dir> [--limit N]
+ *         [--only <sha-list.json>] [--batch 20] [--model gpt-6-luna] [--question screen|turn_end|plan]
+ *
+ *  Every question is `review.mjs`'s; a screen is read with the screen reading below, any other text as it is.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {SURFACE_SCREEN_QUESTION} from './teacher.mjs';
+import {QUESTIONS} from './review.mjs';
 
 const SOURCE = 'teacher_codex';
 
@@ -24,33 +26,35 @@ const READING = [
   'A prompt the person typed is not a question the agent asks; a question is an open choice or input dialog waiting for an answer.',
 ].join('\n');
 
-export function batchPrompt(batch) {
-  const options = Object.entries(SURFACE_SCREEN_QUESTION.criteria).map(([c, d]) => `- ${c}: ${d}`).join('\n');
-  const screens = batch.map((t, i) => `=== screen ${i} ===\n${t.text.replaceAll(' ↵ ', '\n')}`).join('\n\n');
-  return `${READING}\n\n${SURFACE_SCREEN_QUESTION.instructions}\nOptions:\n${options}\n\nAnswer every screen by its number with one option and your confidence in it, from 0 to 1.\n\n${screens}\n`;
+export function batchPrompt(batch, question = 'screen') {
+  const q = QUESTIONS[question];
+  const options = Object.entries(q.criteria).map(([c, d]) => `- ${c}: ${d}`).join('\n');
+  const items = batch.map((t, i) => `=== ${i} ===\n${question === 'screen' ? t.text.replaceAll(' ↵ ', '\n') : t.text}`).join('\n\n');
+  const reading = question === 'screen' ? `${READING}\n\n` : '';
+  return `${reading}${q.instructions}\nOptions:\n${options}\n\nAnswer every item by its number with one option and your confidence in it, from 0 to 1.\n\n${items}\n`;
 }
 
-export function schema(n) {
+export function schema(n, question = 'screen') {
   return {
     type: 'object', additionalProperties: false, required: ['answers'],
     properties: {answers: {type: 'array', minItems: n, maxItems: n, items: {
-      type: 'object', additionalProperties: false, required: ['screen', 'choice', 'confidence'],
-      properties: {screen: {type: 'integer'}, choice: {type: 'string', enum: SURFACE_SCREEN_QUESTION.classes}, confidence: {type: 'number'}},
+      type: 'object', additionalProperties: false, required: ['item', 'choice', 'confidence'],
+      properties: {item: {type: 'integer'}, choice: {type: 'string', enum: QUESTIONS[question].classes}, confidence: {type: 'number'}},
     }}},
   };
 }
 
 /** One batch through `codex exec`: read-only, no repository, its last message the structured answer. */
-function askCodex(batch, model, dir) {
+function askCodex(batch, model, dir, question) {
   const schemaFile = path.join(dir, 'schema.json');
   const out = path.join(dir, 'answer.json');
-  fs.writeFileSync(schemaFile, JSON.stringify(schema(batch.length)));
+  fs.writeFileSync(schemaFile, JSON.stringify(schema(batch.length, question)));
   fs.rmSync(out, {force: true});
   const run = spawnSync('codex', [
     'exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', model,
     '-c', 'model_provider="openai"', '-c', 'model_reasoning_effort="low"',
     '--output-schema', schemaFile, '-o', out, '-',
-  ], {cwd: dir, input: batchPrompt(batch), encoding: 'utf8', timeout: 600000});
+  ], {cwd: dir, input: batchPrompt(batch, question), encoding: 'utf8', timeout: 600000});
   if (run.status !== 0 || !fs.existsSync(out)) throw new Error(`codex exec ${run.status}: ${(run.stderr || '').slice(-300)}`);
   return JSON.parse(fs.readFileSync(out, 'utf8')).answers;
 }
@@ -63,10 +67,12 @@ function arg(name, fallback) {
 async function main() {
   const [textsFile, readingsDir] = process.argv.slice(2, 4);
   if (!textsFile || !readingsDir) {
-    console.error('usage: codex_reader.mjs <screen_texts.jsonl> <readings-dir> [--limit N] [--only shas.json] [--batch 20] [--model gpt-6-luna]');
+    console.error('usage: codex_reader.mjs <texts.jsonl> <readings-dir> [--limit N] [--only shas.json] [--batch 20] [--model gpt-6-luna] [--question screen|turn_end|plan]');
     process.exit(2);
   }
   const model = arg('model', 'gpt-6-luna');
+  const question = arg('question', 'screen');
+  if (!QUESTIONS[question]) { console.error(`unknown question ${question}`); process.exit(2); }
   const size = Number(arg('batch', 20));
   const out = path.join(readingsDir, `${SOURCE}.jsonl`);
   fs.mkdirSync(readingsDir, {recursive: true});
@@ -83,7 +89,7 @@ async function main() {
     const batch = texts.slice(i, i + size);
     let answers = null;
     for (let attempt = 0; attempt < 3 && !answers; attempt++) {
-      try { answers = askCodex(batch, model, dir); } catch (err) {
+      try { answers = askCodex(batch, model, dir, question); } catch (err) {
         const cause = String(err.message).split(':')[0];
         failures.byCause[cause] = (failures.byCause[cause] ?? 0) + 1;
         failures.first ??= String(err.message).slice(0, 300);
@@ -91,8 +97,8 @@ async function main() {
     }
     if (!answers) { failures.count += batch.length; continue; }
     for (const a of answers) {
-      const t = batch[a.screen];
-      if (!t || !SURFACE_SCREEN_QUESTION.classes.includes(a.choice)) { failures.count += 1; continue; }
+      const t = batch[a.item];
+      if (!t || !QUESTIONS[question].classes.includes(a.choice)) { failures.count += 1; continue; }
       fs.appendFileSync(out, JSON.stringify({text_sha256: t.text_sha256, source: SOURCE, model, choice: a.choice, confidence: Number(a.confidence)}) + '\n');
       answered += 1;
     }

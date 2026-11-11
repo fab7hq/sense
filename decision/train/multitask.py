@@ -381,8 +381,8 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
         by_job["recall_net"] = window_examples(windows)
     for job, examples in (("turn_end", turn_end_examples), ("plan", plan_examples)):
         if job in jobs:
-            path = labels / f"{job}.jsonl"
-            by_job[job] = examples(in_split(read_jsonl(path))) if path.exists() else []
+            files = [labels / f"{job}.jsonl", labels / f"generated_{job}.jsonl"]
+            by_job[job] = examples(in_split([r for f in files if f.exists() for r in read_jsonl(f)]))
     return by_job
 
 

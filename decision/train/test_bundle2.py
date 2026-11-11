@@ -57,3 +57,15 @@ def test_both_jobs_train_with_the_others_from_their_label_files(tmp_path):
     assert {"turn_end", "plan"} <= set(FAMILIES["all"])
     by_job = load_jobs(tmp_path, ["turn_end", "plan"], "train", ask_tokenizer())
     assert [e["label"] for e in by_job["turn_end"]] == [1.0] and [e["label"] for e in by_job["plan"]] == [1.0]
+
+
+def test_the_generated_plan_pairs_train_beside_the_real_ones(tmp_path):
+    import json
+    from decision.train.asks import ask_tokenizer
+    from decision.train.multitask import load_jobs
+    row = {"kind": "plan", "ask": "a", "text": "implement plans/site", "plan": "site", "title": "Site", "candidate": "site: Site: x",
+           "case": "names_plan", "split": "train"}
+    (tmp_path / "plan.jsonl").write_text(json.dumps({**row, "id": "p", "belongs": True}) + "\n")
+    (tmp_path / "generated_plan.jsonl").write_text(json.dumps({**row, "id": "g", "belongs": False}) + "\n")
+    by_job = load_jobs(tmp_path, ["plan"], "train", ask_tokenizer())
+    assert sorted(e["label"] for e in by_job["plan"]) == [0.0, 1.0]
