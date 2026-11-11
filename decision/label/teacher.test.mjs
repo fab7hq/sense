@@ -309,6 +309,17 @@ test('a first-run setup screen waits on the person, like a trust prompt', () => 
   const frame = lines => ({harness: 'antigravity', scenario: 'first_run_setup', hook: {hook_state: null}, screen: {bottom_lines: lines}});
   assert.equal(labelFrameDeterministic(frame(['Welcome to Antigravity CLI!', 'Choose your color scheme:', '  > terminal'])).class_name, 'waiting_trust_or_auth');
   assert.equal(labelFrameDeterministic(frame(['Terms of Service & Data Use', '    [Previous]      [Done]'])).class_name, 'waiting_trust_or_auth');
+  // Scrolled past its header, the setup still shows its buttons.
+  assert.equal(labelFrameDeterministic(frame(['  │   · dim: press Enter to continue  │', '  ╰───╯', '  [Next]', '  ↑/↓ Navigate · enter Confirm'])).class_name, 'waiting_trust_or_auth');
+  assert.equal(labelFrameDeterministic(frame(['  - Privacy Policy: https://policies.google.com/privacy', '  [Previous]  [Done]', '  ↑/↓ Navigate · enter Toggle'])).class_name, 'waiting_trust_or_auth');
+});
+
+test("Codex's update dialog waits on the person, whatever the hooks say", () => {
+  const update = ['  Update available · 0.167.0 → 0.167.1', '› 1. Update now (runs `npm install -g @openai/codex`)', '  2. Skip', '  3. Skip until next version', '  enter continue · esc skip'];
+  for (const state of [null, 'working']) {
+    const frame = {harness: 'codex', scenario: 'model_api_error', hook: {hook_state: state}, screen: {bottom_lines: update}};
+    assert.equal(labelFrameDeterministic(frame).class_name, 'waiting_trust_or_auth');
+  }
 });
 
 test('an error further up the screen counts while nothing below it is working', () => {

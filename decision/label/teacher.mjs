@@ -94,7 +94,7 @@ export function extractAffordances(className, bottomLines = []) {
 
 // A harness's own words when it waits for the person to trust a folder, sign in or finish its setup.
 const TRUST_TEXT =
-  /trust this folder|trust the contents|Do you trust the files|login required|Please sign in|device-auth|Update available.*install\?|Choose your color scheme|Terms of Service & Data Use/i;
+  /trust this folder|trust the contents|Do you trust the files|login required|Please sign in|device-auth|Update available.*install\?|Choose your color scheme|Terms of Service & Data Use|\[Next\]\s*\n.*Navigate · enter Confirm|\[Previous\]\s+\[Done\]|Skip until next version/i;
 
 // A harness's own words when its model call fails or hits a limit.
 const ERROR_TEXT =
@@ -209,6 +209,10 @@ export function labelFrameDeterministic(frame, idx = 0) {
       !/◦ Working|◦ Thinking|◦ Generating|⣷|⣟|Running command:/i.test(bottomTail)
     ) {
       className = 'waiting_permission';
+      ambiguous = true;
+    } else if (TRUST_TEXT.test(bottomTail) && !TURN_RUNNING.test(bottomTail)) {
+      // An update dialog drawn as the harness starts: nothing runs while it waits.
+      className = 'waiting_trust_or_auth';
       ambiguous = true;
     } else {
       className = 'working';
