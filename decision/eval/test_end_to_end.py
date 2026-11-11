@@ -123,6 +123,7 @@ def test_the_report_reads_every_head_as_weft_does(built):
     assert report["S3_turn_end"]["head"] == "turn_end" and report["S3_turn_end"]["by_harness"]["codex"]["rows"] == 4
     assert report["S6_plan_pick"]["head"]["by_case"]["names_plan"]["right"] + report["S6_plan_pick"]["head"]["by_case"]["names_plan"]["none"] + report["S6_plan_pick"]["head"]["by_case"]["names_plan"]["wrong"] == 1
     assert report["cpu_latency_ms"]["plan"]["candidates"] == 2
+    assert report["cpu_latency_ms"]["plan_shortlist"]["candidates"] == 2
     assert report["rows_per_call"] == {"screen": 7, "entry": 5, "ask": 17, "window": 1, "reply": 1, "plan": "one per candidate"}
     assert 0 <= report["surface"]["accuracy"] <= 1 and 0 <= report["ask"]["rule_jaccard"] <= 1
     assert report["recall_net"]["windows"] == 4 and report["cpu_latency_ms"]["screen"]["p50"] > 0

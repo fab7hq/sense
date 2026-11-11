@@ -4,6 +4,7 @@ from decision.eval.report import (
     fresh_pane_suite,
     lists_items,
     plan_suite,
+    held_out,
     route_suite,
     rule_suite,
     screen_suite,
@@ -118,6 +119,18 @@ def test_plan_pick_counts_right_wrong_and_none_per_case_kind_and_plan_count():
     assert bm25["by_plans"]["20+"]["rows"] == 3
     assert bm25["named"]["S6.a"] == {"holds": False, "none_rate": 0.0, "rows": 2}
     assert bm25["named"]["S6.b"]["holds"] is True
+
+
+def test_with_no_20_plan_workspace_s6a_is_not_measured():
+    rows = [{"text": "Fix the typo in the README", "plans": PLANS, "truth": None, "case": "shares_words"}]
+    assert plan_suite(None, rows)["bm25"]["named"]["S6.a"] == {"holds": None, "none_rate": None, "rows": 0}
+
+
+def test_held_out_rows_include_the_generated_ones_beside_the_job(tmp_path):
+    (tmp_path / "plan.jsonl").write_text('{"id": "p1", "split": "test"}\n{"id": "p2", "split": "train"}\n')
+    (tmp_path / "generated_plan.jsonl").write_text('{"id": "p3", "split": "test"}\n')
+    assert [r["id"] for r in held_out(tmp_path, "plan")] == ["p1", "p3"]
+    assert held_out(tmp_path, "turn_end") == []
 
 
 def test_an_asks_ulid_says_when_it_was_made():

@@ -23,6 +23,8 @@ from decision.train.asks import RISKY_EFFECTS, read_jsonl
 from decision.train.multitask import average_precision, macro_f1
 
 LATENCY_READS = 30
+# The plans Weft hands the plan head: the named ones first, then the closest words.
+SHORTLIST = 8
 HARNESS_FILES = Path(__file__).resolve().parents[3] / "fab7" / "products" / "weft" / "harnesses"
 # The state each gap a harness file names leaves Sense to read.
 GAP_STATES = {"start": "idle_ready", "interrupt": "idle_ready", "permission": "waiting_permission"}
@@ -204,8 +206,8 @@ def plan_counts(pick, rows: list[dict[str, Any]]) -> dict[str, Any]:
     named = [r for r in rows if r["case"] == "names_plan"]
     return {"by_case": {k: shape(v) for k, v in sorted(by_case.items())},
             "by_plans": {k: {**shape(v), "rows": v["rows"]} for k, v in sorted(by_plans.items())},
-            "named": {"S6.a": {"holds": (rate(big_none.count("none"), len(big_none)) or 0) > 0.5,
-                               "none_rate": rate(big_none.count("none"), len(big_none)) or 0.0, "rows": len(big_none)},
+            "named": {"S6.a": {"holds": rate(big_none.count("none"), len(big_none)) > 0.5 if big_none else None,
+                               "none_rate": rate(big_none.count("none"), len(big_none)) if big_none else None, "rows": len(big_none)},
                       "S6.b": {"holds": by_case["names_plan"]["right"] == len(named) if named else None, "rows": len(named)}}}
 
 
@@ -370,13 +372,15 @@ def plan_picker(bundle: DecisionBundle):
 
 
 def plan_latency(bundle: DecisionBundle, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """The plan head over the largest workspace's whole candidate list, as Weft reads it (plan-pick.md §5)."""
+    """The plan head over the largest workspace's whole candidate list (plan-pick.md §5), and over the shortlist
+    Weft reads."""
     if "plan" not in bundle.heads or not rows:
         return {}
     largest = max(rows, key=lambda r: len(r["plans"]))
     template = bundle.heads["plan"]["question_template"]
     questions = [template.format(candidate=decision_candidate_text(p["candidate"])) for p in largest["plans"]]
-    return {"plan": {**latency_ms(bundle, bundle.rows(largest["text"], questions)), "candidates": len(questions)}}
+    timed = lambda qs: {**latency_ms(bundle, bundle.rows(largest["text"], qs)), "candidates": len(qs)}
+    return {"plan": timed(questions), "plan_shortlist": timed(questions[:SHORTLIST])}
 
 
 def plan_pick_rows(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -388,6 +392,12 @@ def plan_pick_rows(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if p["belongs"]:
             a["truth"] = p["plan"]
     return list(asks.values())
+
+
+def held_out(labels: Path, job: str) -> list[dict[str, Any]]:
+    """A job's test rows, its generated rows included, as training reads both."""
+    files = [labels / f"{job}.jsonl", labels / f"generated_{job}.jsonl"]
+    return [r for f in files if f.exists() for r in read_jsonl(f) if r["split"] == "test"]
 
 
 def main() -> None:
@@ -402,9 +412,8 @@ def main() -> None:
     tokenizer = ask_tokenizer()
     train = load_jobs(args.labels, FAMILIES["all"], "train", tokenizer)
     test, seen = unseen_in_training(load_jobs(args.labels, FAMILIES["all"], "test", tokenizer), train)
-    in_test = lambda name: [r for r in read_jsonl(args.labels / name) if r["split"] == "test"] if (args.labels / name).exists() else []
-    test["turn_end_rows"] = in_test("turn_end.jsonl")
-    test["plan_rows"] = plan_pick_rows(in_test("plan.jsonl"))
+    test["turn_end_rows"] = held_out(args.labels, "turn_end")
+    test["plan_rows"] = plan_pick_rows(held_out(args.labels, "plan"))
     report = {**decision_report(args.bundle_dir, test), "test_seen_in_training": seen}
     text = json.dumps(report, indent=2)
     if args.out:
