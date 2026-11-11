@@ -54,3 +54,18 @@ def test_a_reader_counts_once_and_an_item_with_one_reader_goes_to_review():
     asks, _, review = answers_to_rows(items, answers, [])
     assert asks == []
     assert sorted(r["id"] for r in review) == ["c1", "c2"]
+
+
+def test_a_checked_review_item_becomes_gold_with_the_rules_its_readers_agree_on():
+    items = {"c1": {"id": "c1", "from": "a1", "words": "fix the crash", "route": "goal", "split": "test"}}
+    answers = [
+        {"id": "c1", "reader": "m1", "task": ["implement"], "effects": ["read", "write"], "rules": ["practice.occam"]},
+        {"id": "c1", "reader": "m2", "task": ["diagnose", "implement"], "effects": ["read", "write", "execute"],
+         "rules": ["practice.occam", "practice.pareto"]},
+    ]
+    checked = {"c1": {"id": "c1", "task": ["diagnose", "implement"], "effects": ["read", "write", "execute"], "reason": "a fix"}}
+    [ask], rules, review = answers_to_rows(items, answers, ["practice.occam", "practice.pareto"], checked)
+    assert (ask["task"], ask["effects"], ask["result"], ask["source"]) == (
+        ["diagnose", "implement"], ["execute", "read", "write"], "continuing_objective", "harness")
+    assert {(r["rule"], r["relevant"]) for r in rules} == {("practice.occam", True)}
+    assert review == []

@@ -5,7 +5,8 @@
 
 `queue` writes HostLab's input (`bin/hostlab generate chosen-routes --queue`): gold Asks under each route their
 label is not, and Asks that belong to a plan with that plan chosen. `rows` keeps what both readers agree on as
-gold, `labels/chosen_ask.jsonl` and `labels/chosen_rule.jsonl`, and queues the rest for the harness review.
+gold, with the harness's decisions in `labels/checked_chosen.jsonl`, as `labels/chosen_ask.jsonl` and
+`labels/chosen_rule.jsonl`, and queues the rest for the harness review.
 """
 from __future__ import annotations
 
@@ -45,8 +46,11 @@ def queue_items(asks: list[dict[str, Any]], plan_asks: list[dict[str, Any]], siz
     return items
 
 
-def answers_to_rows(items: dict[str, dict[str, Any]], answers: list[dict[str, Any]], asked_rules: list[str]):
-    """Ask and rule rows where two readers agree on the task and effects; rules only where they agree."""
+def answers_to_rows(items: dict[str, dict[str, Any]], answers: list[dict[str, Any]], asked_rules: list[str],
+                    checked: dict[str, dict[str, Any]] | None = None):
+    """Ask and rule rows where two readers agree on the task and effects, or the harness checked the item; rules
+    only where the readers agree."""
+    checked = checked or {}
     by_item: dict[str, dict[str, dict[str, Any]]] = {}
     for a in answers:
         if "dropped" not in a:
@@ -54,21 +58,21 @@ def answers_to_rows(items: dict[str, dict[str, Any]], answers: list[dict[str, An
     asks, rules, review = [], [], []
     for item_id, by_reader in by_item.items():
         item, got = items[item_id], list(by_reader.values())
-        if len(got) < 2:
+        agree = len(got) >= 2 and set(got[0]["task"]) == set(got[1]["task"]) and set(got[0]["effects"]) == set(got[1]["effects"])
+        label = checked.get(item_id) or (got[0] if agree else None)
+        if label is None:
             review.append({**item, "answers": got})
             continue
-        a, b = got[:2]
-        if set(a["task"]) != set(b["task"]) or set(a["effects"]) != set(b["effects"]):
-            review.append({**item, "answers": got})
-            continue
-        task, effects = sorted(a["task"]), sorted(a["effects"])
+        task, effects = sorted(label["task"]), sorted(label["effects"])
         ask_id = f"a_{item_id}"
         asks.append({"kind": "ask", "id": ask_id, "text": decision_chosen_text(item["words"], item["route"], item.get("plan")),
                      "task": task, "result": derive_result(item["route"], set(task), set(effects), "plan" in item),
                      "effects": effects, "route": item["route"], "route_ambiguous": False, "source": "harness",
-                     "split": item["split"], "from": item["from"], "readers": [a["reader"], b["reader"]]})
+                     "split": item["split"], "from": item["from"], "readers": [g["reader"] for g in got[:2]]})
+        if len(got) < 2:
+            continue
         for rule in asked_rules:
-            ticked = (rule in a["rules"], rule in b["rules"])
+            ticked = (rule in got[0]["rules"], rule in got[1]["rules"])
             if ticked[0] == ticked[1]:
                 rules.append({"kind": "rule", "id": f"r_{ask_id}_{rule}", "ask": ask_id, "rule": rule, "relevant": ticked[0],
                               "source": "harness", "split": item["split"]})
@@ -103,7 +107,9 @@ def main() -> None:
         print(f"{len(items)} items -> {args.queue}")
         return
     items = {i["id"]: i for i in json.loads(args.queue.read_text())["items"]}
-    asks, rules, review = answers_to_rows(items, read_jsonl(args.answers), sorted(whens))
+    checked_file = labels / "checked_chosen.jsonl"
+    checked = {c["id"]: c for c in read_jsonl(checked_file)} if checked_file.exists() else {}
+    asks, rules, review = answers_to_rows(items, read_jsonl(args.answers), sorted(whens), checked)
     write_jsonl(labels / "chosen_ask.jsonl", asks)
     write_jsonl(labels / "chosen_rule.jsonl", rules)
     write_jsonl(args.private_dir / "queue" / "chosen_review.jsonl", review)
