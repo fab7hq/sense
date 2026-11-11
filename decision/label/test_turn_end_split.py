@@ -1,0 +1,23 @@
+from decision.label.turn_end_split import assign_splits
+
+
+def reply(harness, asks, transcript):
+    return {"harness": harness, "asks": asks, "from": transcript, "text": f"{harness} {asks} {transcript}"}
+
+
+def test_each_harness_test_split_gets_asking_and_reporting_replies_and_a_transcript_stays_whole():
+    rows = [reply("grok", i % 3 == 0, f"grok-t{i // 2}") for i in range(40)] + [reply("codex", i % 2 == 0, f"codex-t{i}") for i in range(30)]
+    out = assign_splits(rows, need=4)
+    for h in ("grok", "codex"):
+        test = [r for r in out if r["harness"] == h and r["split"] == "test"]
+        assert sum(r["asks"] for r in test) >= 4 and sum(not r["asks"] for r in test) >= 4
+        assert any(r["split"] == "train" for r in out if r["harness"] == h)
+    by_transcript = {}
+    for r in out:
+        by_transcript.setdefault(r["from"], set()).add(r["split"])
+    assert all(len(s) == 1 for s in by_transcript.values())
+
+
+def test_the_same_rows_get_the_same_splits():
+    rows = [reply("agy", i % 2 == 0, f"t{i}") for i in range(20)]
+    assert [r["split"] for r in assign_splits(rows, need=3)] == [r["split"] for r in assign_splits(list(reversed(rows)), need=3)][::-1]
