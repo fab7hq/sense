@@ -115,6 +115,9 @@ const INTERRUPT_STEPS = {mid_turn_interrupt: 1, mid_turn_interrupt_early: 1};
 // turn ended a moment before the screen shows it.
 const TURN_RUNNING = /Generating(?:\.\.\.|…)|Responding(?:\.\.\.|…)|Waiting for response|esc to interrupt|esc to cancel|Ctrl\+c:cancel/i;
 
+// A harness running one of its hooks inside the turn, as its spinner line says.
+const HOOK_RUNNING = /running (?:Pre|Post)\w* hook/i;
+
 // A goal's own check, which runs only after a turn has ended claiming the goal done: Grok runs it as a sub-agent,
 // whose hooks say working while the pane's turn has stopped.
 const GOAL_CHECK_AFTER_TURN = /goal achievement skeptic/i;
@@ -185,6 +188,10 @@ export function labelFrameDeterministic(frame, idx = 0) {
     } else {
       className = 'idle_ready';
     }
+  } else if (hookState === 'waiting' && HOOK_RUNNING.test(bottomTail)) {
+    // The tool's own hook still runs, so nothing waits on the person yet.
+    className = 'working';
+    ambiguous = true;
   } else if (hookState === 'waiting') {
     if (
       scenario === 'clarifying_question' ||

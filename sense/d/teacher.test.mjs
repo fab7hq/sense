@@ -347,6 +347,13 @@ test("a goal's own check after its turn is post-hook work, whatever its sub-agen
   assert.equal(labelFrameDeterministic(frame(['  ◆ Subagent running: “goal plan writer” · Waiting for response...', '  * Waiting for subagent... 0.0s [stop]', ...footer])).class_name, 'working', 'planning the goal comes before any turn');
 });
 
+test('a question tool whose hook still runs has drawn no question yet: the turn is at work', () => {
+  const frame = lines => ({harness: 'claude-code', scenario: 'clarifying_question', hook: {hook_state: 'waiting', last_hook: 'PreToolUse', tool_name: 'AskUserQuestion'}, screen: {bottom_lines: lines}});
+  const rule = '─'.repeat(60);
+  assert.equal(labelFrameDeterministic(frame(['· Concocting... (running PreToolUse hook · 10s)', rule, '❯', rule, '  [pause] manual mode on · esc to interrupt'])).class_name, 'working');
+  assert.equal(labelFrameDeterministic(frame(['  Pick one?', '  ❯ 1. A', '    2. B', 'Enter to select · ↑/↓ to navigate · Esc to cancel'])).class_name, 'waiting_question');
+});
+
 test('frames of one scenario in one session share a split group, whatever their order', () => {
   const frame = (runId, cols, scenario) => ({run_id: runId, harness: 'codex', scenario, dims: {cols, rows: 24}, hook: {hook_state: 'ready'}, screen: {bottom_lines: ['› ']}});
   const id = (f, idx) => labelFrameDeterministic(f, idx).scenario_id;
