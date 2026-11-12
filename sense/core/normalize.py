@@ -119,6 +119,10 @@ DECISION_TEXT_REPLACEMENTS: dict[str, str] = {
     "｜": "|",
     # A broken character from the terminal capture carries nothing to read.
     "\ufffd": "",
+    # Antigravity writes interlinear annotation marks, which show nothing.
+    "\ufff9": "",
+    "\ufffa": "",
+    "\ufffb": "",
     "": "[branch]",
 }
 
