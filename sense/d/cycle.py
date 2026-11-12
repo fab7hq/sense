@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +36,7 @@ class Context:
     commit: str
     snap: Path | None = None
     run_dir: Path | None = None
+    staged: Path | None = None             # the reader's folder in the lab's runs, made fresh for each read
     log: Path = field(init=False)
 
     def __post_init__(self) -> None:
@@ -46,10 +50,6 @@ class Context:
     def gold(self) -> Path:
         return self.store / "screen-gold"
 
-    @property
-    def staged(self) -> Path:
-        return self.hostlab / "runs" / "sense-read"
-
 
 @dataclass
 class Step:
@@ -59,36 +59,51 @@ class Step:
 
 
 def _stage(ctx: Context) -> list[str]:
-    """The Codex reader runs in a sample container, which sees only the lab's runs: the texts and the answers so
-    far go into a fresh owner-only folder there, and its answers come back."""
-    if ctx.staged.is_symlink() or ctx.staged.exists():
-        shutil.rmtree(ctx.staged) if ctx.staged.is_dir() and not ctx.staged.is_symlink() else ctx.staged.unlink()
-    (ctx.staged / "readings").mkdir(parents=True)
-    for d in (ctx.staged, ctx.staged / "readings"):
-        d.chmod(0o700)
+    """The Codex reader runs in a sample container, which sees only the lab's runs (as /runs): the texts and the
+    answers so far go into a fresh owner-only folder there under a random name, and its answers come back."""
+    runs = ctx.hostlab / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    ctx.staged = Path(tempfile.mkdtemp(prefix="sense-read-", dir=runs))
+    os.mkdir(ctx.staged / "readings", 0o700)
     _copy_in(ctx.gold / "screen_texts.jsonl", ctx.staged / "screen_texts.jsonl")
     answered = ctx.gold / "readings" / "teacher_codex.jsonl"
     if answered.exists():
         _copy_in(answered, ctx.staged / "readings" / "teacher_codex.jsonl")
+    inside = f"/runs/{ctx.staged.name}"
     return [str(ctx.hostlab / "bin" / "hostlab"), "sample", "node", str(SENSE / "sense" / "d" / "codex_reader.mjs"),
-            "/runs/sense-read/screen_texts.jsonl", "/runs/sense-read/readings"]
+            f"{inside}/screen_texts.jsonl", f"{inside}/readings"]
 
 
 def _copy_in(src: Path, dst: Path) -> None:
-    shutil.copyfile(src, dst)
-    dst.chmod(0o600)
+    """A new owner-only file, never written through an existing path."""
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as out, src.open("rb") as f:
+        shutil.copyfileobj(f, out)
 
 
 def _unstage(ctx: Context, _: str) -> None:
-    """The reader's answers come back only as a plain file inside the staged folder, never through a link; the
-    staged folder is then removed."""
-    got = ctx.staged / "readings" / "teacher_codex.jsonl"
-    if got.is_symlink() or (got.exists() and not got.is_file()):
-        raise ValueError(f"{got} is not a plain file")
-    if got.exists():
-        (ctx.gold / "readings").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(got, ctx.gold / "readings" / "teacher_codex.jsonl", follow_symlinks=False)
-    shutil.rmtree(ctx.staged)
+    """The reader's answers come back only from a plain file under real folders, opened without following a link;
+    the staged folder is then removed."""
+    try:
+        for d in (ctx.staged, ctx.staged / "readings"):
+            if not stat.S_ISDIR(os.lstat(d).st_mode):
+                raise ValueError(f"{d} is not a folder")
+        try:
+            fd = os.open(ctx.staged / "readings" / "teacher_codex.jsonl", os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            raise ValueError(f"the reader's answers are not a plain file: {e}") from e
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise ValueError("the reader's answers are not a plain file")
+            (ctx.gold / "readings").mkdir(parents=True, exist_ok=True)
+            tmp = ctx.gold / "readings" / ".teacher_codex.jsonl.partial"
+            with tmp.open("wb") as out:
+                shutil.copyfileobj(f, out)
+            os.replace(tmp, ctx.gold / "readings" / "teacher_codex.jsonl")
+    finally:
+        shutil.rmtree(ctx.staged, ignore_errors=True)
 
 
 def _snapshot(ctx: Context, out: str) -> None:

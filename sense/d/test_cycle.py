@@ -116,6 +116,7 @@ def test_the_staged_folder_is_owner_only_and_removed_and_a_linked_answer_is_refu
 
     cycle.run_cycle(ctx, reader)
     assert seen["mode"] == 0o700 and not ctx.staged.exists()
+    assert ctx.staged.parent == tmp_path / "hostlab" / "runs"
 
     secret = tmp_path / "secret"
     secret.write_text("no")
