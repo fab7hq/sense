@@ -35,6 +35,12 @@ before the run, never during it. What each label means is in
 
 ## Training
 
+- **Training reads a snapshot, never a live folder**
+  ([layout-and-data.md](../plans/sense-harden/spec/layout-and-data.md)).
+  `python -m sense.core.store snapshot d --labels <labels> --dataset <dataset>` copies the inputs
+  into `~/.fab7/sense-private/snapshots/<model>/<digest>/`. Coverage, training, export and the
+  report take its `labels/` folder, and each run is recorded under `runs/<model>/`.
+  `python -m sense.core.store verify <snapshot>` checks that nothing changed it.
 - **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.d.coverage
   ~/.fab7/sense-private/labels` counts the held-out rows for each named behaviour in
   `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class and per case kind.
