@@ -1456,6 +1456,25 @@ function discoverFiles(inputPath, targetFileName) {
   return results;
 }
 
+// HostLab's quick tier runs a small model that only checks Weft: what it made is never Sense's data. The
+// missing-model launch runs no model on either tier, so its error screens are kept.
+const QUICK_TIER = 'local';
+const NO_MODEL_LAUNCHES = new Set(['model_api_error']);
+
+export function fromQuickTier(frame) {
+  return frame.model_profile === QUICK_TIER && !NO_MODEL_LAUNCHES.has(frame.scenario);
+}
+
+/** The tier of the observation run a file belongs to, from the nearest run.json above it. */
+export function runProfile(file, observePath) {
+  for (let dir = path.dirname(file); dir.startsWith(path.resolve(observePath)) || dir === path.resolve(observePath); dir = path.dirname(dir)) {
+    const record = path.join(dir, 'run.json');
+    if (fs.existsSync(record)) return JSON.parse(fs.readFileSync(record, 'utf8')).model_profile;
+    if (dir === path.dirname(dir)) break;
+  }
+  return undefined;
+}
+
 export async function runTeacherPipeline({
   observePath,
   outDir = path.join(ROOT, 'dataset'),
@@ -1477,6 +1496,7 @@ export async function runTeacherPipeline({
       if (errs.length > 0) {
         throw new Error(`Invalid observe frame in ${file}: ${errs.join('; ')}`);
       }
+      if (fromQuickTier(frame)) continue;
       let row = labelFrameDeterministic(frame, frameIdx++);
       if (useTeacher && row._ambiguous && (frame.trigger === 'settled' || teacherCalls < 48)) {
         row = await refineWithTeacher(row, teacher);
@@ -1492,6 +1512,7 @@ export async function runTeacherPipeline({
   let convIdx = 0;
   let convTeacherCalls = 0;
   for (const file of transcriptFiles) {
+    if (runProfile(file, observePath) === QUICK_TIER) continue;
     const parentName = path.basename(path.dirname(file));
     const sessionName = path.relative(observePath, path.dirname(file));
     const harnessHint =

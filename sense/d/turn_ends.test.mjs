@@ -37,3 +37,17 @@ test("an Antigravity session a person ran has the person's own input; its plan r
   assert.equal(personSession(rows.slice(1), 'antigravity'), false);
   assert.deepEqual(lastReplies(rows, 'antigravity'), ['Decisions to Confirm: the licence. Please approve to proceed.']);
 });
+
+test("observation transcripts from the quick tier's small model give no turn ends", async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const {observedTranscripts} = await import('./turn_ends.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sense-turn-ends-'));
+  for (const [run, profile] of [['observe-a', 'local'], ['observe-b', 'e2e']]) {
+    fs.mkdirSync(path.join(root, run, 'codex-120x40'), {recursive: true});
+    fs.writeFileSync(path.join(root, run, 'run.json'), JSON.stringify({model_profile: profile}));
+    fs.writeFileSync(path.join(root, run, 'codex-120x40', 'transcript.jsonl'), '\n');
+  }
+  assert.deepEqual(observedTranscripts(root).map(f => path.relative(root, f)), [path.join('observe-b', 'codex-120x40', 'transcript.jsonl')]);
+});

@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {labelTranscriptRowDeterministic} from './teacher.mjs';
+import {labelTranscriptRowDeterministic, runProfile} from './teacher.mjs';
 
 const REPLY_CHARS = 1200;
 // Codex appends the memory notes it used to a reply; its TUI shows them apart from the reply's words.
@@ -50,6 +50,11 @@ function files(dir, wanted, found = []) {
   return found;
 }
 
+/** The observation runs' transcripts, less those the quick tier's small model made: it only checks Weft. */
+export function observedTranscripts(runsDir) {
+  return files(runsDir, name => name === 'transcript.jsonl').sort().filter(file => runProfile(file, runsDir) !== 'local');
+}
+
 const readRows = file => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } });
 
 /** A seeded shuffle, so a sample can be drawn again. */
@@ -85,7 +90,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       rows.push({kind: 'turn_end', id: `t_${crypto.createHash('sha256').update(text).digest('hex').slice(0, 16)}`, harness, text, from});
     }
   };
-  for (const file of files(runsDir, name => name === 'transcript.jsonl').sort()) {
+  for (const file of observedTranscripts(runsDir)) {
     const cell = path.basename(path.dirname(file));
     const harness = HARNESSES.find(h => cell.startsWith(h)) ?? 'unknown';
     add(lastReplies(readRows(file), harness), harness, `observe:${path.relative(runsDir, file)}`);

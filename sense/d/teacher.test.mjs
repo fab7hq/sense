@@ -517,3 +517,28 @@ test('an error with a later prompt and reply below it is not the latest thing on
   assert.equal(labelFrameDeterministic(frame([...error, '>', '? for shortcuts'])).class_name, 'error_or_limit');
   assert.equal(labelFrameDeterministic(frame([...error, '> /goal Reply with ok and complete the goal.', '  ok', '>', '? for shortcuts'])).class_name, 'idle_ready');
 });
+
+test("frames and transcripts observed on the quick tier's small model are not labelled; its missing-model error launch is", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sense-teacher-tier-'));
+  const frames = fs.readFileSync(path.join(FIXTURES, 'sample-frames.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  const cell = (run, name, profile, rows, transcript) => {
+    const dir = path.join(tmpDir, run, name);
+    fs.mkdirSync(dir, {recursive: true});
+    fs.writeFileSync(path.join(tmpDir, run, 'run.json'), JSON.stringify({model_profile: profile}));
+    fs.writeFileSync(path.join(dir, 'frames.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+    if (transcript) fs.copyFileSync(path.join(FIXTURES, 'sample-transcript.jsonl'), path.join(dir, 'transcript.jsonl'));
+  };
+  const as = (profile, model, runId, scenario) => frames.map(f => ({...f, model_profile: profile, model, run_id: runId, scenario: scenario ?? f.scenario}));
+  cell('observe-a', 'claude-code-120x40', 'local', as('local', 'hostlab-granite:3b', 'A'), true);
+  cell('observe-a', 'claude-code-120x40-model_api_error', 'local', as('local', 'hostlab-missing:0b', 'A', 'model_api_error'), false);
+  cell('observe-b', 'claude-code-120x40', 'e2e', as('e2e', 'hostlab-e2e:27b', 'B'), true);
+
+  const res = await runTeacherPipeline({observePath: tmpDir, outDir: path.join(tmpDir, 'dataset'), useTeacher: false});
+  const surface = fs.readFileSync(res.surfacePath, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  const observed = surface.filter(r => ['A', 'B'].includes(r.frame.run_id) && r.label_source !== 'contrastive_synthetic');
+  assert.equal(observed.filter(r => r.frame.run_id === 'B').length, frames.length);
+  assert.deepEqual([...new Set(observed.filter(r => r.frame.run_id === 'A').map(r => r.frame.scenario))], ['model_api_error']);
+  const conv = fs.readFileSync(res.conversationPath, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  const runs = new Set(conv.map(r => r.scenario_id.split(':')[1]).filter(s => s.startsWith('observe-')).map(s => s.split('/')[0]));
+  assert.deepEqual([...runs], ['observe-b']);
+});
