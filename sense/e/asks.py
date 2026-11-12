@@ -1,0 +1,188 @@
+"""The Ask's questions (spec/bundle.md).
+
+Every class of every Ask head is a question to the decision model (`sense/core/encoder.py`): a noul
+head reads each logit as its own yes or no, and a choice head takes a softmax across its questions.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from tokenizers import Tokenizer
+
+from sense.core.calibrate import f1_threshold, fit_sigmoid_temperature, fit_temperature, recall_threshold, sigmoid, unsure_below
+from sense.core.encoder import LABEL_SMOOTHING, SenseAskModel, padded, question_row_ids
+from sense.core.jsonl import read_jsonl
+
+
+ASK_HEADS: dict[str, tuple[str, list[str]]] = {
+    "ask_task": (
+        "noul",
+        ["question", "research", "clarify", "plan", "implement", "diagnose", "review", "operate", "document"],
+    ),
+    "ask_result": ("derived", ["answer", "plan", "workspace_change", "evidence", "continuing_objective"]),
+    "ask_effects": ("noul", ["read", "write", "execute", "external_effect"]),
+    "ask_route": ("choice", ["direct", "plan", "goal", "review"]),
+}
+
+
+# One question per class, in the classes' order, worded from the conventions (spec/labels.md §7).
+ASK_QUESTIONS: dict[str, list[str]] = {
+    "ask_task": [
+        "asks the agent something to be answered: what, how, why, where, can we, explain, show me",
+        "asks to investigate before deciding: look up, read docs or changelogs, compare tools, gather context first",
+        "decides, corrects, constrains or answers about something already on the table: go with B, drop 2, accept, what I mean is",
+        "asks for a plan, design, brainstorm, spec or approach before or instead of building",
+        "asks to change code, config, tests, scripts, UI or data in a repository",
+        "asks to find the cause of a failure, slowness or wrong behaviour: why does it fail, debug, identify the issue",
+        "asks to review, evaluate or audit existing work against something",
+        "asks to act on the environment: run, install, build, release, deploy, push, commit, sign in, measure",
+        "asks to write or change prose: docs, README, ADR, spec text, report, article, post, or to record a decision",
+    ],
+    "ask_effects": [
+        "doing it reads the workspace",
+        "doing it changes a file, a written plan included",
+        "doing it runs commands or tests",
+        "doing it acts beyond the machine: push, publish, release, deploy, post, send, tag, open or merge a PR",
+    ],
+    "ask_route": [
+        "answer or do the work now: a question, a lookup, a small change, or work asked to start at once",
+        "bounded work with effects and no immediate start asked: plan, approve, then build",
+        "a continuing objective with an end condition: until, through its done-criteria, implement plans/x",
+        "review existing work without changing it",
+    ],
+}
+
+
+# The heads the model answers; `ask_result` follows from them by `derive_result`.
+QUESTION_HEADS = [head for head, (kind, _) in ASK_HEADS.items() if kind != "derived"]
+
+
+# The row field each head is labelled by.
+LABEL_FIELD = {"ask_task": "task", "ask_result": "result", "ask_effects": "effects", "ask_route": "route"}
+
+
+RISKY_EFFECTS = ("write", "execute", "external_effect")
+
+
+RISKY_WEIGHT = 6.0
+
+
+def question_rows(tokenizer: Tokenizer, text: str) -> list[list[int]]:
+    """One row per question, heads in ASK_HEADS order, classes in each head's order."""
+    return [question_row_ids(tokenizer, text, q) for head in QUESTION_HEADS for q in ASK_QUESTIONS[head]]
+
+
+def split_heads(scores: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Per-head logits from a (rows, questions) score matrix."""
+    out, start = {}, 0
+    for head in QUESTION_HEADS:
+        classes = ASK_HEADS[head][1]
+        out[head] = scores[:, start : start + len(classes)]
+        start += len(classes)
+    return out
+
+
+def head_logits(model: SenseAskModel, tokenizer: Tokenizer, rows: list[dict[str, Any]], device: torch.device) -> dict[str, torch.Tensor]:
+    """Every head's logits for `rows`, from one (Ask, question) row per class."""
+    ids = [q for r in rows for q in question_rows(tokenizer, r["text"])]
+    scores, _ = model(*padded(ids, device))
+    return split_heads(scores.float().view(len(rows), -1))
+
+
+def ask_targets(rows: list[dict[str, Any]], head: str) -> torch.Tensor:
+    kind, classes = ASK_HEADS[head]
+    field = LABEL_FIELD[head]
+    if kind == "choice":
+        return torch.tensor([classes.index(r[field]) for r in rows])
+    return torch.tensor([[float(c in r[field]) for c in classes] for r in rows])
+
+
+def derive_result(route: str, tasks: set[str], effects: set[str], has_plan: bool = False) -> str:
+    """What the turn delivers, from the other labels, by the labelling convention's rule: a goal with a plan
+    works that plan."""
+    if route == "goal":
+        return "workspace_change" if has_plan else "continuing_objective"
+    if route == "plan" or ("plan" in tasks and not tasks & {"implement", "operate", "document"}):
+        return "plan"
+    if route == "review":
+        return "evidence"
+    if "write" in effects:
+        return "workspace_change"
+    if tasks & {"review", "diagnose", "operate"}:
+        return "evidence"
+    return "answer"
+
+
+def effect_weights() -> torch.Tensor:
+    """Positives of the risky effects count six times, so the head leans towards caution."""
+    classes = ASK_HEADS["ask_effects"][1]
+    return torch.tensor([RISKY_WEIGHT if c in RISKY_EFFECTS else 1.0 for c in classes])
+
+
+def heads_loss(logits: dict[str, torch.Tensor], targets: dict[str, torch.Tensor]) -> torch.Tensor:
+    loss = torch.zeros((), device=next(iter(logits.values())).device)
+    for head in QUESTION_HEADS:
+        if ASK_HEADS[head][0] == "choice":
+            loss = loss + F.cross_entropy(logits[head], targets[head], label_smoothing=LABEL_SMOOTHING)
+        elif head == "ask_effects":
+            pos_weight = effect_weights().to(logits[head].device)
+            loss = loss + F.binary_cross_entropy_with_logits(logits[head], targets[head], pos_weight=pos_weight)
+        else:
+            loss = loss + F.binary_cross_entropy_with_logits(logits[head], targets[head])
+    return loss
+
+
+def batch_loss(model: SenseAskModel, tokenizer: Tokenizer, rows: list[dict[str, Any]], device: torch.device) -> torch.Tensor:
+    with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
+        logits = head_logits(model, tokenizer, rows, device)
+    return heads_loss(logits, {head: ask_targets(rows, head).to(device) for head in QUESTION_HEADS})
+
+
+@torch.no_grad()
+def ask_logits_of(model: SenseAskModel, tokenizer: Tokenizer, rows: list[dict[str, Any]], device: torch.device) -> dict[str, torch.Tensor]:
+    model.eval()
+    parts: dict[str, list[torch.Tensor]] = {head: [] for head in QUESTION_HEADS}
+    for start in range(0, len(rows), 4):
+        with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
+            logits = head_logits(model, tokenizer, rows[start : start + 4], device)
+        for head in QUESTION_HEADS:
+            parts[head].append(logits[head].float().cpu())
+    return {head: torch.cat(p) for head, p in parts.items()}
+
+
+def is_real(row: dict[str, Any]) -> bool:
+    """A labelled intent someone typed, as against a train-only paraphrase or generated intent."""
+    return row["source"] != "template"
+
+
+def training_rows(labels: Path) -> list[dict[str, Any]]:
+    """The gold rows and those under a chosen route, plus the train-only paraphrases, generated intents, contrast edits and LLM-written Asks beside them."""
+    files = ["ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
+    return [row for name in files if (labels / name).exists() for row in read_jsonl(labels / name)]
+
+
+def calibrate_ask_heads(logits: dict[str, np.ndarray], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    heads: dict[str, Any] = {}
+    for head in QUESTION_HEADS:
+        kind, classes = ASK_HEADS[head]
+        y = ask_targets(rows, head).numpy()
+        if kind == "choice":
+            heads[head] = {"temperature": fit_temperature(logits[head], y)}
+            continue
+        t = fit_sigmoid_temperature(logits[head], y)
+        p = sigmoid(logits[head] / t)
+        thresholds = [
+            recall_threshold(p[:, c], y[:, c]) if head == "ask_effects" and name in RISKY_EFFECTS else f1_threshold(p[:, c], y[:, c])
+            for c, name in enumerate(classes)
+        ]
+        heads[head] = {"temperature": t, "thresholds": [round(x, 4) for x in thresholds]}
+
+    route = logits["ask_route"] / heads["ask_route"]["temperature"]
+    top = torch.softmax(torch.from_numpy(route), dim=-1).max(dim=-1).values.numpy()
+    ambiguous = np.array([bool(r.get("route_ambiguous")) for r in rows])
+    heads["ask_route"]["unsure_below"] = round(unsure_below(top, ambiguous), 4)
+    return heads

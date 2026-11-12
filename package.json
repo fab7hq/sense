@@ -7,8 +7,8 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node --test decision/label/*.test.mjs",
-    "label": "node decision/label/teacher.mjs"
+    "test": "node --test sense/*/*.test.mjs",
+    "label": "node sense/d/teacher.mjs"
   },
   "dependencies": {
     "smol-toml": "1.9.1"

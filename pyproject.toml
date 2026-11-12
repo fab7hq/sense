@@ -1,7 +1,7 @@
 [project]
 name = "fab7-sense"
 version = "0.1.0"
-description = "Fab7's Sense models: sense-d, the decision model (decision/)"
+description = "Fab7's Sense models: sense-d, the decision model (sense/)"
 requires-python = ">=3.11"
 dependencies = [
     "torch>=2.3.0",

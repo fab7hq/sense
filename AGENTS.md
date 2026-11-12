@@ -13,19 +13,19 @@ before the run, never during it. What each label means is in
      **local** tier, the Mac's Ollama. We observe the harness, not its model (the owner, 2026-10-31).
    - It covers every scenario, including each harness's own interrupt key.
    - No cloud model makes data.
-2. **The rule labels each frame:** `decision/label/teacher.mjs`.
+2. **The rule labels each frame:** `sense/d/teacher.mjs`.
    - It labels from the hook and the screen's words.
    - `scenario_exact` covers what no hook says, such as a screen after an interrupt.
 3. **Readers read each unique screen text, from the screen alone,** never the hook or the scenario
-   (`python -m decision.label.screen_gold texts`).
-   - **gpt-6-luna** through Codex is the reader that labels (`decision/label/codex_reader.mjs`, in a
+   (`python -m sense.d.screen_gold texts`).
+   - **gpt-6-luna** through Codex is the reader that labels (`sense/d/codex_reader.mjs`, in a
      HostLab sample container, on Codex's ChatGPT sign-in).
    - **Jev** (`review.mjs --reader jev`, paid, with a cost plan and a cap per run) and **the local Qwen**
      (`--reader llm`, free) are read too, and their answers are kept beside the label.
    - A reader counts only after it passes the **blind audit**: 30 texts per harness, labelled by the
      harness, at ≥ 0.90 exact. If none passes, the best one picks the rows to review.
      - On 2026-10-31: gpt-6-luna 0.88, Jev 0.68, Qwen 0.46.
-4. **Triage** (`python -m decision.label.screen_gold triage`):
+4. **Triage** (`python -m sense.d.screen_gold triage`):
    - the rule and the counted reader agree: gold, with 5 % audited;
    - anything else goes to review.
 5. **The harness reviews** by group, then text by text.
@@ -35,7 +35,7 @@ before the run, never during it. What each label means is in
 
 ## Training
 
-- **0. Coverage before training** (the owner, 2026-11-11). `python -m decision.eval.coverage
+- **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.d.coverage
   ~/.fab7/sense-private/labels` counts the held-out rows for each named behaviour in
   `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class and per case kind.
   - It needs no model, and it runs on the splits as they will be trained.

@@ -5,7 +5,7 @@ and nothing it reads leaves it. It works beside the frontier models and
 coding harnesses, which do the real work: Sense only decides small things,
 quickly, so Weft can fill in its defaults and notice what hooks miss.
 
-This repository holds one model so far, **sense-d** (`decision/`),
+This repository holds one model so far, **sense-d** (`sense/`),
 published on Hugging Face as [`fab7hq/sense-d`](https://huggingface.co/fab7hq/sense-d).
 
 ## What sense-d decides
@@ -72,10 +72,10 @@ classifier, and its "reward" is a checked label.
 ## Working on it
 
 ~~~text
-decision/
-├── label/      label schema, HostLab's screen teacher, readers, the labelling page
-├── train/      normalize, questions, base, multitask, calibrate, export
-├── eval/       the runtime reader, verify, report
+sense/
+├── core/       shared: label schema, normalize, the model's rows, calibrate, privacy
+├── d/          sense-d: HostLab's screen teacher, readers, base, multitask, export, the runtime reader, verify, report
+├── e/          sense-e: the Ask's questions, rules, chosen routes, plan pairs, the labelling page
 └── fixtures/   sample frames and transcripts
 ~~~
 
@@ -85,15 +85,15 @@ fails if a private row is found in the repository.
 ```sh
 npm test                                                          # labelling tools
 uv run pytest                                                     # everything else
-node decision/label/teacher.mjs <observe-runs> decision/dataset   # label HostLab screens and entries
-node decision/label/page.mjs --private ~/.fab7/sense-private      # the labelling page on http://127.0.0.1:4610
-node decision/label/plan_rows.mjs <gen-plan-asks-dir> ~/.fab7/sense-private   # plan pairs from HostLab's Asks
-uv run python -m decision.label.chosen_rows queue|rows ...        # Asks under a chosen route
-uv run python -m decision.train.base <train.parquet> <out-dir>    # the decision base, once
-uv run python -m decision.train.multitask ~/.fab7/sense-private/labels --family all --save model.pt --out scores.json
-uv run python -m decision.train.export model.pt ~/.fab7/sense-private/labels --out decision/dist/sense-d
-uv run python -m decision.eval.verify decision/dist/sense-d
-uv run python -m decision.eval.report decision/dist/sense-d ~/.fab7/sense-private/labels
+node sense/d/teacher.mjs <observe-runs> sense/dataset             # label HostLab screens and entries
+node sense/e/page.mjs --private ~/.fab7/sense-private             # the labelling page on http://127.0.0.1:4610
+node sense/e/plan_rows.mjs <gen-plan-asks-dir> ~/.fab7/sense-private   # plan pairs from HostLab's Asks
+uv run python -m sense.e.chosen_rows queue|rows ...               # Asks under a chosen route
+uv run python -m sense.d.base <train.parquet> <out-dir>           # the decision base, once
+uv run python -m sense.d.multitask ~/.fab7/sense-private/labels --family all --save model.pt --out scores.json
+uv run python -m sense.d.export model.pt ~/.fab7/sense-private/labels --out sense/dist/sense-d
+uv run python -m sense.d.verify sense/dist/sense-d
+uv run python -m sense.d.report sense/dist/sense-d ~/.fab7/sense-private/labels
 ```
 
 How a release is made, step by step, is in [`AGENTS.md`](AGENTS.md).
