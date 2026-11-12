@@ -1,5 +1,6 @@
-"""Reads a sense-d bundle as a runtime does (spec/bundle.md): one graph, one tokenizer, every head's
-questions and calibration from the manifest, every row `[CLS] text [SEP] question [SEP]` read as one logit."""
+"""Reads a sense-d bundle as a runtime does (spec/bundle.md): one graph, one tokenizer, each state head's
+questions and calibration from the manifest, every row `[CLS] text [SEP] question [SEP]` read as one logit.
+It reads the state heads of any bundle that has them, so an older bundle can be reported beside a new one."""
 from __future__ import annotations
 
 import json
@@ -10,12 +11,10 @@ import numpy as np
 import onnxruntime as ort
 
 from sense.core.encoder import ask_tokenizer, question_row_ids
-from sense.e.asks import derive_result
 
 OUTPUTS = ["logit"]
 # Rows per pass: a call's rows are independent, so a long one runs in passes of this many.
 ROWS_PER_PASS = 64
-ASK_QUESTION_HEADS = ("ask_task", "ask_effects", "ask_route")
 
 
 def session(path: Path) -> ort.InferenceSession:
@@ -44,61 +43,10 @@ def choice_answer(spec: dict[str, Any], logits: np.ndarray) -> tuple[str, np.nda
     return ("unsure" if probs[top] < spec.get("unsure_below", 0.0) else spec["classes"][top]), probs
 
 
-def noul_answer(spec: dict[str, Any], logits: np.ndarray) -> tuple[list[str], np.ndarray]:
-    """The classes whose probability reaches their own threshold."""
-    probs = sigmoid(np.asarray(logits) / spec["temperature"])
-    return [c for c, p, t in zip(spec["classes"], probs, spec["thresholds"]) if p >= t], probs
-
-
-def recall_answer(spec: dict[str, Any], logit: float) -> tuple[float, bool]:
-    """The probability that the window does the requirement, and whether it is flagged as not doing it."""
-    p = float(sigmoid(logit / spec["temperature"]))
-    return p, p <= spec["flag_below"]
-
-
 def turn_end_answer(spec: dict[str, Any], logit: float) -> tuple[float, bool]:
     """The probability that a reply asks its person, and whether it does: at or above the head's sure cut."""
     p = float(sigmoid(logit / spec["temperature"]))
     return round(p, 6), p >= spec["sure"]
-
-
-def plan_default(spec: dict[str, Any], logits: dict[str, float]) -> str | None:
-    """The plan an Ask's sheet holds by default: the top candidate, when at or above the sure cut and ahead of the
-    runner-up by the margin (sense-harden spec/plan-pick.md §3); otherwise none."""
-    probs = sorted(((float(sigmoid(z / spec["temperature"])), slug) for slug, z in logits.items()), reverse=True)
-    if not probs:
-        return None
-    top, slug = probs[0]
-    runner_up = probs[1][0] if len(probs) > 1 else 0.0
-    return slug if top >= spec["sure"] and top - runner_up >= spec["margin"] else None
-
-
-def convention_of(spec: dict[str, Any], task: list[str], effects: list[str]) -> set[str]:
-    """The rules the manifest's convention decides from the Ask's task and effects."""
-    on: set[str] = set()
-    for entry in spec["convention"]:
-        if set(entry["task"]) <= set(task) and (not entry["effects"] or set(entry["effects"]) & set(effects)):
-            on.update(entry["rules"])
-    return on
-
-
-def convention_ids(spec: dict[str, Any]) -> set[str]:
-    return {rule for entry in spec["convention"] for rule in entry["rules"]}
-
-
-def proposed_rules(spec: dict[str, Any], task: list[str], effects: list[str], rule_logits: dict[str, float]) -> list[str]:
-    """The convention's rules for this Ask, and each other rule whose question reaches the head's threshold."""
-    asked = {r for r, z in rule_logits.items() if r not in convention_ids(spec) and sigmoid(z / spec["temperature"]) >= spec["threshold"]}
-    return sorted(convention_of(spec, task, effects) | asked)
-
-
-def ask_answer(heads: dict[str, dict[str, Any]], logits: dict[str, np.ndarray]) -> dict[str, Any]:
-    task, _ = noul_answer(heads["ask_task"], logits["ask_task"])
-    effects, _ = noul_answer(heads["ask_effects"], logits["ask_effects"])
-    route, probs = choice_answer(heads["ask_route"], logits["ask_route"])
-    # The result follows from the top route, even when the route itself is shown as "unsure".
-    top_route = heads["ask_route"]["classes"][int(probs.argmax())]
-    return {"ask_task": task, "ask_effects": effects, "ask_route": route, "ask_result": derive_result(top_route, set(task), set(effects))}
 
 
 class DecisionBundle:
@@ -126,36 +74,9 @@ class DecisionBundle:
         return [question_row_ids(self.tokenizer, text, q) for q in questions]
 
     def head_logits(self, head: str, text: str) -> np.ndarray:
-        """A choice or noul head's logits for one text, one per class question."""
+        """A choice head's logits for one text, one per class question."""
         return self.run(self.rows(text, self.heads[head]["questions"]))
-
-    def ask_logits(self, text: str) -> dict[str, np.ndarray]:
-        """An Ask's three question heads from one call, in the manifest's question order."""
-        questions = [q for h in ASK_QUESTION_HEADS for q in self.heads[h]["questions"]]
-        logits, start, out = self.run(self.rows(text, questions)), 0, {}
-        for h in ASK_QUESTION_HEADS:
-            n = len(self.heads[h]["questions"])
-            out[h], start = logits[start : start + n], start + n
-        return out
-
-    def rule_logits(self, text: str, whens: dict[str, str]) -> dict[str, float]:
-        """One row per candidate rule, its question the rule's `when`."""
-        if not whens:
-            return {}
-        return dict(zip(whens, self.run(self.rows(text, list(whens.values()))).tolist()))
 
     def turn_end_logit(self, reply: str) -> float:
         """The turn-end head's logit for a reply already normalized as the head reads it."""
         return float(self.run(self.rows(reply, self.heads["turn_end"]["questions"]))[0])
-
-    def plan_logits(self, ask: str, candidates: dict[str, str]) -> dict[str, float]:
-        """One row per candidate plan: the Ask's words, and the candidate's normalized text in the question."""
-        if not candidates:
-            return {}
-        template = self.heads["plan"]["question_template"]
-        logits = self.run(self.rows(ask, [template.format(candidate=c) for c in candidates.values()]))
-        return dict(zip(candidates, logits.tolist()))
-
-    def recall_logit(self, window: str, requirement: str) -> float:
-        question = self.heads["recall_net"]["question_template"].format(requirement=requirement)
-        return float(self.run(self.rows(window, [question]))[0])

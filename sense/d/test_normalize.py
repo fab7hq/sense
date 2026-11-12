@@ -72,25 +72,23 @@ def test_no_screen_text_the_model_is_taught_carries_two_labels():
     assert waiting == len(rows) - len(taught) <= 0.03 * len(rows)
 
 
-def test_bundle_2_reads_a_reply_by_its_last_1200_characters():
-    """fab7.sense.decision/2: the turn-end head's text."""
-    from sense.d.export import SCHEMA
+def test_a_reply_is_read_by_its_last_1200_characters():
+    """The turn-end head's text."""
     from sense.core.normalize import decision_reply_text
-    assert SCHEMA == "fab7.sense.decision/2"
     reply = "x" * 1300 + "\x07\nWhich do you want…?"
     text = decision_reply_text(reply)
     assert text.endswith("x ↵ Which do you want...?")
     assert len(text.replace(" ↵ ", "\n").replace("...", "…")) == 1200
 
 
-def test_bundle_2_reads_a_plan_candidate_through_the_table():
-    """fab7.sense.decision/2: the plan head's question text."""
+def test_a_plan_candidate_is_read_through_the_table():
+    """A plan candidate's text, as the Ask model reads it."""
     from sense.core.normalize import decision_candidate_text
     assert decision_candidate_text("site: Site: The homepage…\x00") == "site: Site: The homepage..."
 
 
-def test_bundle_2_puts_the_persons_chosen_route_and_plan_before_the_words():
-    """fab7.sense.decision/2: what the person chose on the sheet is part of the Ask's text."""
+def test_the_persons_chosen_route_and_plan_come_before_the_words():
+    """What the person chose on the sheet is part of the Ask's text, as the Ask model reads it."""
     from sense.core.normalize import decision_chosen_text
     words = "add rate limiting to login"
     assert decision_chosen_text(words) == words

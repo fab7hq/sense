@@ -1,11 +1,11 @@
-"""Tests for sense/d/bundle.py: reading each kind of answer from the decision model's logits, as Weft does."""
+"""Tests for sense/d/bundle.py: reading each head's answer from the decision model's logits, as Weft does."""
 import numpy as np
 
-from sense.d.bundle import ask_answer, choice_answer, noul_answer, proposed_rules, recall_answer
-from sense.e.asks import ASK_HEADS
+from sense.d.bundle import choice_answer, turn_end_answer
+from sense.d.export import base_heads
+from sense.d.jobs import turn_end_examples
 
 CHOICE = {"name": "surface", "kind": "choice", "classes": ["a", "b", "c"], "temperature": 2.0, "unsure_below": 0.6}
-NOUL = {"name": "ask_effects", "kind": "noul", "classes": ["read", "write"], "temperature": 1.0, "thresholds": [0.5, 0.2]}
 
 
 def test_a_choice_is_the_top_option_or_unsure_below_its_cut():
@@ -22,39 +22,23 @@ def test_the_temperature_scales_the_logits_before_the_softmax():
     assert np.allclose(probs, expected)
 
 
-def test_a_noul_head_turns_on_each_class_at_its_own_threshold():
-    on, probs = noul_answer(NOUL, np.array([0.0, -1.0]))
-    assert on == ["read", "write"] and np.allclose(probs, [0.5, 1 / (1 + np.e)])
-    assert noul_answer(NOUL, np.array([-0.1, -2.0]))[0] == []
+def test_the_bundle_has_the_three_state_heads_only():
+    heads = base_heads()
+    assert [h["name"] for h in heads] == ["surface", "conversation", "turn_end"]
+    turn_end = heads[2]
+    assert turn_end["kind"] == "noul" and turn_end["text"] == "reply" and len(turn_end["questions"]) == 1
 
 
-def test_a_window_is_flagged_at_or_below_its_cut():
-    spec = {"name": "recall_net", "kind": "noul_per_item", "temperature": 1.0, "flag_below": 0.3}
-    assert recall_answer(spec, 0.0) == (0.5, False)
-    p, flagged = recall_answer(spec, -2.0)
-    assert flagged and abs(p - 1 / (1 + np.e ** 2)) < 1e-9
+def test_a_turn_end_row_is_one_question_on_the_reply_alone():
+    [e] = turn_end_examples([{"text": "x" * 1300 + "\nApprove to proceed?", "asks": True, "harness": "antigravity"}])
+    assert e["job"] == "turn_end" and e["kind"] == "noul" and e["label"] == 1.0
+    assert e["text"].endswith("x ↵ Approve to proceed?") and not e["text"].startswith("antigravity")
 
 
-def test_rules_the_convention_decides_are_proposed_without_asking():
-    spec = {"name": "rule_relevance", "temperature": 1.0, "threshold": 0.5,
-            "convention": [{"rules": ["practice.kiss"], "task": ["implement"], "effects": ["write"]}]}
-    proposed = proposed_rules(spec, ["implement"], ["write"], {"practice.dry": 2.0, "practice.occam": -2.0})
-    assert proposed == ["practice.dry", "practice.kiss"]
-    assert proposed_rules(spec, ["question"], ["read"], {"practice.dry": -2.0}) == []
-
-
-def test_an_ask_reads_its_three_heads_and_derives_its_result():
-    heads = {
-        "ask_task": {"kind": "noul", "classes": ASK_HEADS["ask_task"][1], "temperature": 1.0, "thresholds": [0.5] * 9},
-        "ask_effects": {"kind": "noul", "classes": ASK_HEADS["ask_effects"][1], "temperature": 1.0, "thresholds": [0.5] * 4},
-        "ask_route": {"kind": "choice", "classes": ASK_HEADS["ask_route"][1], "temperature": 1.0, "unsure_below": 0.0},
-    }
-    task = np.full(9, -5.0); task[4] = 5.0
-    effects = np.array([5.0, 5.0, -5.0, -5.0])
-    route = np.array([5.0, 0.0, 0.0, 0.0])
-    answer = ask_answer(heads, {"ask_task": task, "ask_effects": effects, "ask_route": route})
-    assert answer["ask_task"] == ["implement"] and answer["ask_effects"] == ["read", "write"]
-    assert answer["ask_route"] == "direct" and answer["ask_result"] == "workspace_change"
+def test_a_turn_end_asks_at_or_above_its_sure_cut_and_says_nothing_below():
+    spec = {"temperature": 1.0, "sure": 0.8}
+    assert turn_end_answer(spec, 3.0) == (round(float(1 / (1 + np.exp(-3.0))), 6), True)
+    assert turn_end_answer(spec, 0.0)[1] is False
 
 
 def test_the_golden_logits_are_made_on_the_onnx_runtime_weft_links():

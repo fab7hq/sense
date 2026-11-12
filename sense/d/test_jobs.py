@@ -10,7 +10,7 @@ from sense.d.jobs import (
     CONVERSATION_QUESTIONS,
     ENTRY_FIRST_TOKENS,
     SURFACE_QUESTIONS,
-    WINDOW_QUESTIONS,
+    TURN_END_QUESTIONS,
     choice_loss,
     entry_examples,
     example_rows,
@@ -18,7 +18,6 @@ from sense.d.jobs import (
     screen_digest,
     screen_label_conflicts,
     screens_with_checked_labels,
-    window_examples,
 )
 from sense.core.normalize import decision_screen_text
 from sense.d.jobs import CONVERSATION_CLASSES, SURFACE_CLASSES
@@ -31,7 +30,7 @@ FRAME = {"harness": "codex", "pty": {}, "hook": {}, "screen": {"bottom_lines": [
 def test_every_class_has_a_question_and_a_paraphrase():
     assert list(SURFACE_QUESTIONS) == SURFACE_CLASSES
     assert list(CONVERSATION_QUESTIONS) == CONVERSATION_CLASSES
-    for wordings in [*SURFACE_QUESTIONS.values(), *CONVERSATION_QUESTIONS.values(), WINDOW_QUESTIONS]:
+    for wordings in [*SURFACE_QUESTIONS.values(), *CONVERSATION_QUESTIONS.values(), TURN_END_QUESTIONS]:
         assert len(wordings) >= 2 and len(set(wordings)) == len(wordings)
 
 
@@ -48,13 +47,6 @@ def test_an_entry_keeps_its_first_tokens_only():
     assert example["answer"] == CONVERSATION_CLASSES.index("agent_reply")
 
 
-def test_a_window_is_asked_whether_it_does_its_requirement():
-    [example] = window_examples([{"requirement": "Retry the upload", "window": "+ retry(3)", "explained": True}])
-    assert (example["job"], example["kind"], example["text"], example["label"]) == ("recall_net", "noul", "+ retry(3)", 1.0)
-    assert example["question"] == WINDOW_QUESTIONS[0].format(requirement="Retry the upload")
-    assert example["wordings"] == [w.format(requirement="Retry the upload") for w in WINDOW_QUESTIONS]
-
-
 def test_rows_fit_256_tokens_and_paraphrases_vary_only_in_training():
     [example] = screen_examples([{"frame": {**FRAME, "screen": {"bottom_lines": ["x " * 300]}}, "class_name": "idle_ready"}])
     canonical = example_rows(TOKENIZER, example)
@@ -69,10 +61,9 @@ def test_the_choice_loss_is_cross_entropy_across_a_jobs_options():
     assert torch.allclose(choice_loss(logits, answers), F.cross_entropy(logits, answers, label_smoothing=0.1))
 
 
-def test_a_requirement_too_long_for_a_row_is_cut_so_the_row_still_fits():
-    [example] = window_examples([{"requirement": "keep it " * 400, "window": "+ code " * 400, "explained": False}])
-    [row] = example_rows(TOKENIZER, example)
-    assert len(row) == 256
+def test_a_question_and_text_too_long_for_a_row_are_cut_so_the_row_still_fits():
+    from sense.core.encoder import question_row_ids
+    assert len(question_row_ids(TOKENIZER, "+ code " * 400, "keep it " * 400)) == 256
 
 
 def test_a_screen_rows_label_differently_takes_its_checked_label_and_stays_out_until_then():

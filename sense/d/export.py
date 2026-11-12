@@ -1,8 +1,8 @@
-"""Export sense-d (spec/bundle.md): the decision model as one int8 graph, its tokenizer, a manifest whose heads
-carry their questions and calibration, and golden vectors.
+"""Export sense-d (spec/bundle.md): the decision model as one int8 graph, its tokenizer, a manifest whose three
+state heads (`surface`, `conversation`, `turn_end`) carry their questions and calibration, and golden vectors.
 
 Calibration is fitted on the shipped int8 graph, on calibration examples whose text training never saw. Golden
-vectors use HostLab screens and transcript entries, template Asks and a made-up window, never the owner's Asks.
+vectors use HostLab screens and transcript entries and made-up replies, never the owner's own rows.
 """
 from __future__ import annotations
 
@@ -19,32 +19,21 @@ import onnx
 import onnx.numpy_helper
 import torch
 
-from sense.d.bundle import (ASK_QUESTION_HEADS, DecisionBundle, ask_answer, choice_answer, convention_ids, noul_answer, plan_default, proposed_rules,
-                            recall_answer, softmax, turn_end_answer)
+from sense.d.bundle import DecisionBundle, choice_answer, softmax, turn_end_answer
 from sense.core.encoder import ask_tokenizer, load_ask_model
 from sense.core.jsonl import read_jsonl
 from sense.core.paths import ASK_TOKENIZER, DIST
-from sense.core.calibrate import THRESHOLDS, f1_threshold, fit_sigmoid_temperature, fit_temperature, sigmoid, unsure_below
-from sense.e.asks import ASK_HEADS, ASK_QUESTIONS, calibrate_ask_heads
-from sense.d.jobs import (CONVERSATION_CLASSES, CONVERSATION_QUESTIONS, ENTRY_FIRST_TOKENS, PLAN_QUESTIONS, SURFACE_CLASSES, SURFACE_QUESTIONS,
-                          TURN_END_QUESTIONS, WINDOW_QUESTIONS, first_tokens)
-from sense.core.normalize import DECISION_TEXT_REPLACEMENTS, decision_candidate_text, decision_chosen_text, decision_entry_text, decision_reply_text, decision_screen_text
-from sense.e.rules import CONVENTION_RULES, PRACTICES, load_rules
+from sense.core.calibrate import f1_threshold, fit_sigmoid_temperature, fit_temperature, sigmoid, unsure_below
+from sense.d.jobs import (CONVERSATION_CLASSES, CONVERSATION_QUESTIONS, ENTRY_FIRST_TOKENS, SURFACE_CLASSES, SURFACE_QUESTIONS, TURN_END_QUESTIONS,
+                          first_tokens)
+from sense.core.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_text, decision_reply_text, decision_screen_text
 
-SCHEMA = "fab7.sense.decision/2"
-# A plan default must lead the runner-up by this much (sense-harden spec/plan-pick.md §3).
-PLAN_MARGIN = 0.15
+SCHEMA = "fab7.sense.decision/3"
 NORMALIZER = "fab7.sense.decision.normalize/2"
 SCREEN_LAST_LINES = 15
 OUT_DIR = DIST / "sense-d"
 GOLDEN_REPLIES = ["Done. The tests pass and the change is committed.",
                   "Here is the plan:\n1. Add the parser.\n2. Test it.\nShould I proceed, or do you want changes first?"]
-GOLDEN_PLAN = {"ask": "implement plans/sync-engine", "candidates": {
-    "sync-engine": "sync-engine: Offline sync engine: Notes sync between devices when they reconnect.",
-    "auth-harden": "auth-harden: Harden sign-in: Rate limits and lockouts for the login flow.",
-    "release-1-2": "release-1-2: Release 1.2: Ship the sync engine and the new editor."}}
-GOLDEN_CHOSEN = {"words": "add rate limiting to the login endpoint", "route": "plan", "plan": GOLDEN_PLAN["candidates"]["auth-harden"]}
-GOLDEN_WINDOW = {"window": "+    for attempt in range(3):\n+        try:\n+            return upload(path)", "requirement": "Retry the upload up to three times"}
 
 
 def export_fp32(model: torch.nn.Module, outputs: list[str], fp32_onnx: Path) -> None:
@@ -161,61 +150,20 @@ def fit_choice(logits: np.ndarray, answers: np.ndarray, unsure: bool) -> dict[st
     return spec
 
 
-def fit_rules(convention: list[dict[str, Any]], asks: list[dict[str, Any]]) -> dict[str, float]:
-    """A temperature on the asked rules' logits, then the threshold whose proposals best match each Ask's ticked rules.
-
-    Each ask holds its `task` and `effects` answers, its asked rules' `logits` and its `relevant` rules."""
-    spec = {"convention": convention}
-    asked = [(z, r in a["relevant"]) for a in asks for r, z in a["logits"].items()]
-    t = fit_sigmoid_temperature(np.array([z for z, _ in asked]), np.array([float(y) for _, y in asked]))
-
-    def mean_jaccard(threshold: float) -> float:
-        scores = []
-        for a in asks:
-            proposed = set(proposed_rules({**spec, "temperature": t, "threshold": threshold}, a["task"], a["effects"], a["logits"]))
-            union = proposed | a["relevant"]
-            scores.append(1.0 if not union else len(proposed & a["relevant"]) / len(union))
-        return float(np.mean(scores))
-
-    return {"temperature": t, "threshold": float(max(THRESHOLDS, key=mean_jaccard))}
-
-
-def fit_recall(logits: np.ndarray, labels: np.ndarray) -> dict[str, float]:
-    """A temperature, and the probability at or below which a window is flagged, picked for the best F1 on
-    the windows that do not do their requirement."""
-    t = fit_sigmoid_temperature(np.asarray(logits), np.asarray(labels, dtype=np.float64))
-    p = sigmoid(np.asarray(logits) / t)
-    return {"temperature": t, "flag_below": round(1.0 - f1_threshold(1.0 - p, 1 - np.asarray(labels)), 4)}
-
-
 def fit_turn_end(logits: np.ndarray, labels: np.ndarray) -> dict[str, float]:
     """A temperature, and the probability at or above which a reply asks its person: the best F1 on asking replies."""
     t = fit_sigmoid_temperature(np.asarray(logits), np.asarray(labels, dtype=np.float64))
     return {"temperature": t, "sure": round(f1_threshold(sigmoid(np.asarray(logits) / t), np.asarray(labels)), 4)}
 
 
-def fit_plan(logits: np.ndarray, labels: np.ndarray) -> dict[str, float]:
-    """A temperature, and the sure cut a default must reach: the best F1 on the pairs that belong."""
-    return fit_turn_end(logits, labels)
-
-
 def base_heads() -> list[dict[str, Any]]:
-    """Every head with its questions, before calibration."""
-    ask = lambda name: {"name": name, "kind": ASK_HEADS[name][0], "text": "ask", "classes": ASK_HEADS[name][1], "questions": ASK_QUESTIONS[name]}
+    """The three state heads with their questions, before calibration."""
     return [
         {"name": "surface", "kind": "choice", "text": "screen", "classes": SURFACE_CLASSES,
          "questions": [SURFACE_QUESTIONS[c][0] for c in SURFACE_CLASSES]},
         {"name": "conversation", "kind": "choice", "text": "entry", "cut": {"first": ENTRY_FIRST_TOKENS}, "classes": CONVERSATION_CLASSES,
          "questions": [CONVERSATION_QUESTIONS[c][0] for c in CONVERSATION_CLASSES]},
-        ask("ask_task"),
-        ask("ask_effects"),
-        ask("ask_route"),
-        {"name": "ask_result", "kind": "derived", "classes": ASK_HEADS["ask_result"][1]},
-        {"name": "rule_relevance", "kind": "noul_per_item", "text": "ask", "question_from": "rule.when", "convention": CONVENTION_RULES},
-        {"name": "recall_net", "kind": "noul_per_item", "text": "window", "question_from": "requirement", "question_template": WINDOW_QUESTIONS[0]},
         {"name": "turn_end", "kind": "noul", "text": "reply", "questions": TURN_END_QUESTIONS[:1]},
-        {"name": "plan", "kind": "noul_per_item", "text": "ask", "question_from": "plan.candidate", "question_template": PLAN_QUESTIONS[0],
-         "margin": PLAN_MARGIN},
     ]
 
 
@@ -226,29 +174,9 @@ def calibrate(bundle: DecisionBundle, by_job: dict[str, list[Any]]) -> dict[str,
         examples = by_job[job]
         logits = np.stack([bundle.head_logits(job, e["text"]) for e in examples])
         out[job] = fit_choice(logits, np.array([e["answer"] for e in examples]), unsure)
-
-    asks = by_job["ask"]
-    per_ask = [bundle.ask_logits(a["text"]) for a in asks]
-    out.update(calibrate_ask_heads({h: np.stack([p[h] for p in per_ask]) for h in ASK_QUESTION_HEADS}, asks))
-    heads = {h: {**bundle.heads[h], **out[h]} for h in ASK_QUESTION_HEADS}
-    decided = convention_ids(bundle.heads["rule_relevance"])
-    rule_asks = []
-    for a, logits in zip(asks, per_ask):
-        if not a.get("rules"):
-            continue
-        answer = ask_answer(heads, logits)
-        asked = {r["rule"]: r["question"] for r in a["rules"] if r["rule"] not in decided}
-        rule_asks.append({"task": answer["ask_task"], "effects": answer["ask_effects"], "logits": bundle.rule_logits(a["text"], asked),
-                          "relevant": {r["rule"] for r in a["rules"] if r["relevant"]}})
-    out["rule_relevance"] = {k: v for k, v in fit_rules(CONVENTION_RULES, rule_asks).items() if k != "convention"}
-
-    windows = by_job["recall_net"]
-    logits = np.array([bundle.run(bundle.rows(w["text"], [w["question"]]))[0] for w in windows])
-    out["recall_net"] = fit_recall(logits, np.array([int(w["label"]) for w in windows]))
-    for job, fit in (("turn_end", fit_turn_end), ("plan", fit_plan)):
-        examples = by_job[job]
-        logits = np.array([bundle.run(bundle.rows(e["text"], [e["question"]]))[0] for e in examples])
-        out[job] = fit(logits, np.array([int(e["label"]) for e in examples]))
+    replies = by_job["turn_end"]
+    logits = np.array([bundle.turn_end_logit(e["text"]) for e in replies])
+    out["turn_end"] = fit_turn_end(logits, np.array([int(e["label"]) for e in replies]))
     return out
 
 
@@ -263,9 +191,8 @@ def logit_list(x: np.ndarray) -> list[float]:
     return [round(float(v), 6) for v in x]
 
 
-def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: list[dict[str, Any]], templates: list[dict[str, Any]],
-                whens: dict[str, str]) -> list[dict[str, Any]]:
-    """Normalizing rows, then one call per head kind with its rows, logits and answer."""
+def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalizing rows, then one call per head with its rows, logits and answer."""
     rows: list[dict[str, Any]] = []
     for frame in frames:
         rows.append({"head": "normalize", "kind": "screen", "raw": frame, "normalized": decision_screen_text(frame, SCREEN_LAST_LINES)})
@@ -280,26 +207,6 @@ def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: l
             rows.append({"head": head, "text": text, "input_ids": bundle.rows(text, bundle.heads[head]["questions"]),
                          "logits": logit_list(logits), "expected": choice_answer(bundle.heads[head], logits)[0]})
 
-    routes = ASK_HEADS["ask_route"][1]
-    ask_texts = [next(t["text"] for t in templates if t["route"] == r) for r in routes]
-    ask_texts.append(" ".join(t["text"] for t in templates[:60]))
-    ask_texts.append(decision_chosen_text(**GOLDEN_CHOSEN))
-    rows.append({"head": "normalize", "kind": "chosen", "raw": GOLDEN_CHOSEN, "normalized": ask_texts[-1]})
-    for text in ask_texts:
-        logits = bundle.ask_logits(text)
-        questions = [q for h in ASK_QUESTION_HEADS for q in bundle.heads[h]["questions"]]
-        rows.append({"head": "ask", "text": text, "input_ids": bundle.rows(text, questions),
-                     "logits": {h: logit_list(z) for h, z in logits.items()}, "expected": ask_answer(bundle.heads, logits)})
-
-    text = ask_texts[0]
-    answer = ask_answer(bundle.heads, bundle.ask_logits(text))
-    spec = bundle.heads["rule_relevance"]
-    asked = {r: w for r, w in sorted(whens.items()) if r not in convention_ids(spec)}
-    rule_logits = bundle.rule_logits(text, asked)
-    rows.append({"head": "rule_relevance", "text": text, "task": answer["ask_task"], "effects": answer["ask_effects"], "rules": asked,
-                 "input_ids": bundle.rows(text, list(asked.values())), "logits": {r: round(z, 6) for r, z in rule_logits.items()},
-                 "expected": proposed_rules(spec, answer["ask_task"], answer["ask_effects"], rule_logits)})
-
     for raw in GOLDEN_REPLIES:
         text = decision_reply_text(raw)
         rows.append({"head": "normalize", "kind": "reply", "raw": raw, "normalized": text})
@@ -307,22 +214,6 @@ def golden_rows(bundle: DecisionBundle, frames: list[dict[str, Any]], entries: l
         p, asks = turn_end_answer(bundle.heads["turn_end"], logit)
         rows.append({"head": "turn_end", "text": text, "input_ids": bundle.rows(text, bundle.heads["turn_end"]["questions"]),
                      "logit": round(logit, 6), "expected": {"probability": p, "asks": asks}})
-
-    # By slug, as a JSON object's keys read back in Rust.
-    candidates = {slug: decision_candidate_text(c) for slug, c in sorted(GOLDEN_PLAN["candidates"].items())}
-    rows += [{"head": "normalize", "kind": "candidate", "raw": GOLDEN_PLAN["candidates"][s], "normalized": c} for s, c in candidates.items()]
-    plan_logits = bundle.plan_logits(GOLDEN_PLAN["ask"], candidates)
-    template = bundle.heads["plan"]["question_template"]
-    rows.append({"head": "plan", "text": GOLDEN_PLAN["ask"], "candidates": candidates,
-                 "input_ids": bundle.rows(GOLDEN_PLAN["ask"], [template.format(candidate=c) for c in candidates.values()]),
-                 "logits": {s: round(z, 6) for s, z in plan_logits.items()}, "expected": plan_default(bundle.heads["plan"], plan_logits)})
-
-    w = GOLDEN_WINDOW
-    question = bundle.heads["recall_net"]["question_template"].format(requirement=w["requirement"])
-    logit = bundle.recall_logit(w["window"], w["requirement"])
-    p, flagged = recall_answer(bundle.heads["recall_net"], logit)
-    rows.append({"head": "recall_net", **w, "input_ids": bundle.rows(w["window"], [question]), "logit": round(logit, 6),
-                 "expected": {"probability": round(p, 6), "flagged": flagged}})
     return rows
 
 
@@ -347,8 +238,7 @@ def write_manifest(out_dir: Path, version: str, base_model: str, heads: list[dic
 
 
 def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[str, list[Any]], frames: list[dict[str, Any]],
-                           entries: list[dict[str, Any]], templates: list[dict[str, Any]], whens: dict[str, str],
-                           version: str = "0.2.0", base_model: str = "microsoft/deberta-v3-xsmall", tokenizer: Path = ASK_TOKENIZER,
+                           entries: list[dict[str, Any]], version: str = "0.2.0", base_model: str = "microsoft/deberta-v3-xsmall", tokenizer: Path = ASK_TOKENIZER,
                            trained_from: dict[str, str] | None = None) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     export_weight_int8(LogitOnly(load_ask_model(checkpoint)), ["logit"], out_dir / "sense.int8.onnx")
@@ -359,7 +249,7 @@ def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[st
     heads = [{**h, **fitted.get(h["name"], {})} for h in base_heads()]
     write_manifest(out_dir, version, base_model, heads, trained_from)
 
-    golden = golden_rows(DecisionBundle(out_dir), frames, entries, templates, whens)
+    golden = golden_rows(DecisionBundle(out_dir), frames, entries)
     (out_dir / "golden_vectors.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in golden), encoding="utf-8")
     return {"bundle_dir": str(out_dir), "calibration": fitted, "golden_vectors": len(golden),
             "model_mb": round((out_dir / "sense.int8.onnx").stat().st_size / 2**20, 1)}
@@ -383,8 +273,7 @@ def main() -> None:
     dataset = dataset_dir(args.labels)
     frames = [r["frame"] for r in one_per_class(read_jsonl(dataset / "labeled_surface.jsonl"))]
     entries = one_per_class(read_jsonl(dataset / "labeled_conversation.jsonl"))
-    templates = [t for t in read_jsonl(dataset / "templates.jsonl") if t.get("kind") == "ask"]
-    result = export_decision_bundle(args.checkpoint, args.out, calibration, frames, entries, templates, load_rules(PRACTICES), args.version,
+    result = export_decision_bundle(args.checkpoint, args.out, calibration, frames, entries, args.version,
                                     trained_from=lineage(args.run) if args.run else None)
     print(json.dumps(result, indent=2), flush=True)
 

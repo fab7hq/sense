@@ -1,12 +1,12 @@
-"""Every Weft job as questions to the decision model (spec/bundle.md).
+"""sense-d's jobs as questions to the decision model (spec/bundle.md): the screen, the transcript entry and the
+turn's last reply.
 
 An example is a text and its questions, each row `[CLS] text [SEP] question [SEP]`:
 - `choice`: one question per class, the answer the labelled class (the screen, a transcript entry);
-- `noul`: one question, a yes-or-no label (a requirement for a code window).
+- `noul`: one question, a yes-or-no label (whether a last reply asks its person).
 
 The first wording of each question is the one the bundle ships; training picks among all of them,
-so the model learns what a question means rather than its words. The Ask's own questions stay in
-`asks.py`; practice rules train with their Ask (`multitask.py`).
+so the model learns what a question means rather than its words.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import torch.nn.functional as F
 from tokenizers import Tokenizer
 
 from sense.core.encoder import LABEL_SMOOTHING, question_row_ids
-from sense.core.normalize import decision_candidate_text, decision_entry_text, decision_reply_text, decision_screen_text
+from sense.core.normalize import decision_entry_text, decision_reply_text, decision_screen_text
 
 # Worded from the class meanings in spec/labels.md.
 SURFACE_QUESTIONS: dict[str, list[str]] = {
@@ -59,13 +59,10 @@ CONVERSATION_QUESTIONS: dict[str, list[str]] = {
 }
 SURFACE_CLASSES = list(SURFACE_QUESTIONS)
 CONVERSATION_CLASSES = list(CONVERSATION_QUESTIONS)
-WINDOW_QUESTIONS = ["This change implements, tests or documents: {requirement}", "This window is part of doing: {requirement}"]
 
-# Bundle 2 (fab7.sense.decision/2): whether a turn's last reply asks its person, and whether an Ask belongs to a plan.
+# Whether a turn's last reply asks its person.
 TURN_END_QUESTIONS = ["The reply asks its person to decide, approve, choose or answer before the work goes on",
                       "The agent is waiting for its person's answer"]
-PLAN_QUESTIONS = ["The work asked for continues, implements or amends this plan: {candidate}",
-                  "This request is part of the plan: {candidate}"]
 
 # A transcript entry keeps its first tokens: they hold what kind of entry it is.
 ENTRY_FIRST_TOKENS = 96
@@ -142,13 +139,6 @@ def entry_examples(rows: list[dict[str, Any]], tokenizer: Tokenizer) -> list[dic
     ]
 
 
-def window_examples(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        noul_example("recall_net", r["window"], [w.format(requirement=r["requirement"]) for w in WINDOW_QUESTIONS], r["explained"])
-        for r in rows
-    ]
-
-
 def example_rows(tokenizer: Tokenizer, example: dict[str, Any], rng: random.Random | None = None) -> list[list[int]]:
     """The example's question rows: the shipped wordings, or with `rng` a wording picked per question."""
     pick = (lambda wordings: wordings[0]) if rng is None else rng.choice
@@ -158,16 +148,10 @@ def example_rows(tokenizer: Tokenizer, example: dict[str, Any], rng: random.Rand
 
 
 def choice_loss(logits: torch.Tensor, answers: torch.Tensor) -> torch.Tensor:
-    """Cross-entropy across each example's option rows, smoothed as the Ask's route is."""
+    """Cross-entropy across each example's option rows, label-smoothed."""
     return F.cross_entropy(logits, answers, label_smoothing=LABEL_SMOOTHING)
 
 
 def turn_end_examples(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A turn's last reply, alone, asked whether it asks its person (labels.md `turn_end`)."""
     return [noul_example("turn_end", decision_reply_text(r["text"]), TURN_END_QUESTIONS, r["asks"]) for r in rows]
-
-
-def plan_examples(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """An Ask's words, asked whether its work belongs to one candidate plan (labels.md `plan`)."""
-    return [noul_example("plan", r["text"], [w.format(candidate=decision_candidate_text(r["candidate"])) for w in PLAN_QUESTIONS], r["belongs"])
-            for r in rows]
