@@ -35,3 +35,14 @@ def test_recall_flags_windows_below_the_cut_that_best_finds_the_unexplained_ones
     spec = fit_recall(logits, labels)
     p = 1 / (1 + np.exp(-logits / spec["temperature"]))
     assert ((p <= spec["flag_below"]) == (labels == 0)).all()
+
+
+def test_the_manifest_names_what_the_bundle_was_trained_from(tmp_path):
+    import json
+    from sense.d.export import write_manifest
+    for name in ("sense.int8.onnx", "tokenizer.json"):
+        (tmp_path / name).write_text("x")
+    write_manifest(tmp_path, "0.3.0", "base", [], trained_from={"snapshot": "s", "run": "r", "commit": "c"})
+    assert json.loads((tmp_path / "manifest.json").read_text())["trained_from"] == {"snapshot": "s", "run": "r", "commit": "c"}
+    write_manifest(tmp_path, "0.3.0", "base", [])
+    assert "trained_from" not in json.loads((tmp_path / "manifest.json").read_text())

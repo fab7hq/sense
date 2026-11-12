@@ -331,7 +331,7 @@ def first_tokens_text(bundle: DecisionBundle, text: str) -> str:
     return first_tokens(bundle.tokenizer, text, bundle.heads["conversation"]["cut"]["first"])
 
 
-def write_manifest(out_dir: Path, version: str, base_model: str, heads: list[dict[str, Any]]) -> None:
+def write_manifest(out_dir: Path, version: str, base_model: str, heads: list[dict[str, Any]], trained_from: dict[str, str] | None = None) -> None:
     manifest = {
         "schema": SCHEMA,
         "version": version,
@@ -341,12 +341,15 @@ def write_manifest(out_dir: Path, version: str, base_model: str, heads: list[dic
         "heads": heads,
         "files": {name: {"path": path, "sha256": sha256_file(out_dir / path)} for name, path in (("model", "sense.int8.onnx"), ("tokenizer", "tokenizer.json"))},
     }
+    if trained_from:
+        manifest["trained_from"] = trained_from
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[str, list[Any]], frames: list[dict[str, Any]],
                            entries: list[dict[str, Any]], templates: list[dict[str, Any]], whens: dict[str, str],
-                           version: str = "0.2.0", base_model: str = "microsoft/deberta-v3-xsmall", tokenizer: Path = ASK_TOKENIZER) -> dict[str, Any]:
+                           version: str = "0.2.0", base_model: str = "microsoft/deberta-v3-xsmall", tokenizer: Path = ASK_TOKENIZER,
+                           trained_from: dict[str, str] | None = None) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     export_weight_int8(LogitOnly(load_ask_model(checkpoint)), ["logit"], out_dir / "sense.int8.onnx")
     shutil.copyfile(tokenizer, out_dir / "tokenizer.json")
@@ -354,7 +357,7 @@ def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[st
 
     fitted = calibrate(DecisionBundle(out_dir), calibration)
     heads = [{**h, **fitted.get(h["name"], {})} for h in base_heads()]
-    write_manifest(out_dir, version, base_model, heads)
+    write_manifest(out_dir, version, base_model, heads, trained_from)
 
     golden = golden_rows(DecisionBundle(out_dir), frames, entries, templates, whens)
     (out_dir / "golden_vectors.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in golden), encoding="utf-8")
@@ -363,7 +366,7 @@ def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[st
 
 
 def main() -> None:
-    from sense.core.store import dataset_dir
+    from sense.core.store import dataset_dir, lineage
     from sense.d.multitask import FAMILIES, load_jobs, unseen_in_training
 
     parser = argparse.ArgumentParser(description="Export the decision model as sense-d")
@@ -371,6 +374,7 @@ def main() -> None:
     parser.add_argument("labels", type=Path, help="The private labels folder")
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--version", default="0.2.0")
+    parser.add_argument("--run", type=Path, default=None, help="The store's run folder the checkpoint came from; the manifest names it")
     args = parser.parse_args()
 
     tokenizer = ask_tokenizer()
@@ -380,7 +384,8 @@ def main() -> None:
     frames = [r["frame"] for r in one_per_class(read_jsonl(dataset / "labeled_surface.jsonl"))]
     entries = one_per_class(read_jsonl(dataset / "labeled_conversation.jsonl"))
     templates = [t for t in read_jsonl(dataset / "templates.jsonl") if t.get("kind") == "ask"]
-    result = export_decision_bundle(args.checkpoint, args.out, calibration, frames, entries, templates, load_rules(PRACTICES), args.version)
+    result = export_decision_bundle(args.checkpoint, args.out, calibration, frames, entries, templates, load_rules(PRACTICES), args.version,
+                                    trained_from=lineage(args.run) if args.run else None)
     print(json.dumps(result, indent=2), flush=True)
 
 

@@ -3,6 +3,7 @@ by what they hold, and runs that name their snapshot and commit.
 
     python -m sense.core.store snapshot <model> --labels <dir> --dataset <dir> [--files a.jsonl …]
     python -m sense.core.store verify <snapshot-dir>
+    python -m sense.core.store clean [--days 30] [--apply]
 
 A snapshot is a copy, never a link: today's tools still rewrite label files in place, and a link would
 change with them.
@@ -98,6 +99,47 @@ def start_run(root: Path, model: str, snap: Path, commit: str, config: dict, nam
     return out
 
 
+def lineage(run_dir: Path) -> dict[str, str]:
+    """What a bundle names as trained from: its run's snapshot, the run and the code commit."""
+    record = json.loads((run_dir / "run.json").read_text())
+    return {"snapshot": record["snapshot"], "run": record["run"], "commit": record["commit"]}
+
+
+def _when(record: dict, key: str) -> datetime:
+    return datetime.fromisoformat(record[key])
+
+
+def clean(root: Path, now: datetime, days: int = 30, apply: bool = False) -> list[Path]:
+    """What retention removes (layout-and-data.md §3), deleted only when `apply`: snapshots and runs older than
+    `days` that no release names, except each model's latest run and its snapshot; every model.pt but a released
+    run's and each model's latest; anything in work/ older than `days`. raw/, decisions/ and splits/ are never
+    touched."""
+    gone: list[Path] = []
+    for model_runs in sorted((root / "runs").glob("*")):
+        model = model_runs.name
+        releases = [json.loads(r.read_text()) for r in (root / "bundles" / model).glob("*/release.json")]
+        runs = {r.parent: json.loads(r.read_text()) for r in model_runs.glob("*/run.json")}
+        latest = max(runs, key=lambda r: _when(runs[r], "started"), default=None)
+        kept_runs = {r for r in runs if r == latest or any(rel.get("run") == r.name for rel in releases)}
+        kept_snaps = {runs[r]["snapshot"] for r in kept_runs} | {rel.get("snapshot") for rel in releases}
+        for run, record in sorted(runs.items()):
+            if run in kept_runs:
+                continue
+            if (now - _when(record, "started")).days > days:
+                gone.append(run)
+            elif (run / "model.pt").exists():
+                gone.append(run / "model.pt")
+        for manifest in sorted((root / "snapshots" / model).glob("*/manifest.json")):
+            if manifest.parent.name not in kept_snaps and (now - _when(json.loads(manifest.read_text()), "created")).days > days:
+                gone.append(manifest.parent)
+    cutoff = now.timestamp() - days * 86400
+    gone += [p for p in sorted((root / "work").glob("*")) if p.stat().st_mtime < cutoff]
+    if apply:
+        for p in gone:
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+    return gone
+
+
 def dataset_dir(labels: Path) -> Path:
     """The dataset folder beside a snapshot's labels, or this machine's local one for a plain labels folder."""
     beside = labels.parent / "dataset"
@@ -120,7 +162,14 @@ def main() -> None:
     s.add_argument("--files", nargs="*", default=None, help="Label files to take (all *.jsonl when not given)")
     v = sub.add_parser("verify")
     v.add_argument("snapshot", type=Path)
+    c = sub.add_parser("clean", help="List what retention removes; --apply deletes it")
+    c.add_argument("--days", type=int, default=30)
+    c.add_argument("--apply", action="store_true")
     args = parser.parse_args()
+    if args.cmd == "clean":
+        gone = clean(STORE, datetime.now(timezone.utc), args.days, args.apply)
+        print(json.dumps({"removed" if args.apply else "would_remove": [str(p.relative_to(STORE)) for p in gone]}, indent=1))
+        return
     if args.cmd == "verify":
         changed = verify(args.snapshot)
         print(json.dumps({"snapshot": args.snapshot.name, "changed": changed}))
