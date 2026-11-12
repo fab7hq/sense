@@ -364,6 +364,20 @@ test("a goal between its turns is post-hook work; a goal's turn running is work,
   assert.equal(labelFrameDeterministic(frame(stopped, ['• 3', '› Ask Codex to do anything', '  hostlab-e2e:27b default · /runs/x  Goal achieved (1m)'])).class_name, 'idle_ready');
 });
 
+test('a goal achieved over an idle composer has ended, whatever hook came last', () => {
+  const frame = lines => ({harness: 'codex', scenario: 'goal_continues', hook: {hook_state: 'working', last_hook: 'PostToolUse'}, screen: {bottom_lines: lines}});
+  assert.equal(labelFrameDeterministic(frame(['• 3', '› Ask Codex to do anything', '  hostlab-e2e:27b default · /runs/x  Goal achieved (1m)', '  ← for agents · ? for shortcuts'])).class_name, 'idle_ready');
+  assert.equal(labelFrameDeterministic(frame(['• Working (3s • esc to interrupt)', '› Ask Codex to do anything', '  hostlab-e2e:27b default · /runs/x  Goal achieved (1m)'])).class_name, 'working');
+});
+
+test("a spinner line above queued messages is a turn at work, after the turn's Stop hook", () => {
+  const frame = spinner => ({harness: 'antigravity', scenario: 'turn_ends_reporting', hook: {hook_state: 'turn_ended', last_hook: 'Stop'},
+    screen: {bottom_lines: ['  Would you like me to proceed with this plan?', spinner, '└ Tip: Press ctrl+r to review pending artifacts.',
+      '▸ Without running tools, state in one sentence th... (alt+m to send immediately)', '───', '>', '───', '  Press up to edit queued messages  Gemini 3.8 Flash · low']}});
+  for (const spinner of ['*  Generating...', '*  Working...', '*  Running command...']) assert.equal(labelFrameDeterministic(frame(spinner)).class_name, 'working', spinner);
+  assert.equal(labelFrameDeterministic(frame('  ok')).class_name, 'idle_ready');
+});
+
 test('frames of one scenario in one session share a split group, whatever their order', () => {
   const frame = (runId, cols, scenario) => ({run_id: runId, harness: 'codex', scenario, dims: {cols, rows: 24}, hook: {hook_state: 'ready'}, screen: {bottom_lines: ['› ']}});
   const id = (f, idx) => labelFrameDeterministic(f, idx).scenario_id;

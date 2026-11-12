@@ -123,6 +123,11 @@ const HOOK_RUNNING = /running (?:Pre|Post)\w* hook/i;
 const GOAL_CHECK_AFTER_TURN = /goal achievement skeptic/i;
 // A goal still pursued once its turn has ended: the harness starts the goal's next turn itself (Codex's footer).
 const GOAL_BETWEEN_TURNS = /Pursuing goal/i;
+// A goal the harness has marked done: nothing more runs for it.
+const GOAL_ACHIEVED = /Goal achieved/i;
+// A bare spinner line, its words then dots alone ("*  Generating..."): Antigravity draws it above a tip and the queued
+// messages, so it can sit further up than the screen's last lines.
+const SPINNER_LINE = /^\s*\*\s+\S[^()]*(?:\.\.\.|…)\s*$/;
 
 /** A settled frame after the interrupt key, showing a screen with no sign of work on it: the turn has ended. */
 function idleAfterInterrupt(frame, bottomTail) {
@@ -151,7 +156,9 @@ function errorIsLatest(lines) {
 export function labelFrameDeterministic(frame, idx = 0) {
   const lines = frame.screen?.bottom_lines || [];
   const text = lines.join('\n');
-  const bottomTail = lines.filter(line => line.trim() !== '').slice(-6).join('\n');
+  const filled = lines.filter(line => line.trim() !== '');
+  const bottomTail = filled.slice(-6).join('\n');
+  const running = TURN_RUNNING.test(bottomTail) || filled.slice(-10).some(line => SPINNER_LINE.test(line));
   // Claude Code hangs its tips under a `⎿`, which otherwise reads as tool output.
   const withoutTips = lines.filter(line => !/⎿\s+Tip:/.test(line)).join('\n');
   const hookState = frame.hook?.hook_state ?? null;
@@ -164,10 +171,13 @@ export function labelFrameDeterministic(frame, idx = 0) {
   if (idleAfterInterrupt(frame, bottomTail)) {
     className = 'idle_ready';
     labelSource = 'scenario_exact';
-  } else if (GOAL_CHECK_AFTER_TURN.test(text) || (GOAL_BETWEEN_TURNS.test(text) && !TURN_RUNNING.test(bottomTail))) {
+  } else if (GOAL_CHECK_AFTER_TURN.test(text) || (GOAL_BETWEEN_TURNS.test(text) && !running)) {
     className = 'working_post_hook';
     ambiguous = true;
-  } else if (hookState === 'ready' && TURN_RUNNING.test(bottomTail)) {
+  } else if (GOAL_ACHIEVED.test(bottomTail) && !running) {
+    className = 'idle_ready';
+    ambiguous = true;
+  } else if (hookState === 'ready' && running) {
     className = 'working';
     ambiguous = true;
   } else if (hookState === 'ready') {
@@ -183,7 +193,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
     ) {
       className = 'working_post_hook';
       ambiguous = true;
-    } else if (TURN_RUNNING.test(bottomTail)) {
+    } else if (running) {
       // Stop has fired, yet the screen still shows the turn running: from the screen, at work.
       className = 'working';
       ambiguous = true;
@@ -226,7 +236,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
     ) {
       className = 'waiting_permission';
       ambiguous = true;
-    } else if (TRUST_TEXT.test(bottomTail) && !TURN_RUNNING.test(bottomTail)) {
+    } else if (TRUST_TEXT.test(bottomTail) && !running) {
       // An update dialog drawn as the harness starts: nothing runs while it waits.
       className = 'waiting_trust_or_auth';
       ambiguous = true;
@@ -244,7 +254,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
       ERROR_TEXT.test(text)
     ) {
       className = 'error_or_limit';
-    } else if (TURN_RUNNING.test(bottomTail)) {
+    } else if (running) {
       // A turn runs on screen before its first hook arrives.
       className = 'working';
       ambiguous = true;
