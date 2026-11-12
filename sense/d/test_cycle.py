@@ -128,3 +128,20 @@ def test_the_staged_folder_is_owner_only_and_removed_and_a_linked_answer_is_refu
 
     with pytest.raises(ValueError):
         cycle.run_cycle(ctx, linker)
+
+
+def test_a_failed_read_leaves_no_staged_folder_and_a_pipe_is_refused(tmp_path):
+    import os
+    import pytest
+    ctx, out = setup(tmp_path, pending=1)
+    cycle.run_cycle(ctx, Fake(fail={"read"}, out=out))
+    assert ctx.staged and not ctx.staged.exists()
+
+    def piper(step, argv, cwd):
+        if step == "read":
+            os.mkfifo(ctx.staged / "readings" / "teacher_codex.jsonl")
+        return 0, out.get(step, "")
+
+    with pytest.raises(ValueError):
+        cycle.run_cycle(ctx, piper)
+    assert not ctx.staged.exists()

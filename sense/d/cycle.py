@@ -56,6 +56,7 @@ class Step:
     name: str
     argv: Callable[[Context], list[str]]
     after: Callable[[Context, str], None] | None = None
+    cleanup: Callable[[Context], None] | None = None
 
 
 def _stage(ctx: Context) -> list[str]:
@@ -82,27 +83,35 @@ def _copy_in(src: Path, dst: Path) -> None:
 
 
 def _unstage(ctx: Context, _: str) -> None:
-    """The reader's answers come back only from a plain file under real folders, opened without following a link;
-    the staged folder is then removed."""
+    """The reader's answers come back only from a plain file, each folder on the way opened without following a
+    link and the file opened without blocking, so a link or a pipe put there is refused."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    opened: list[int] = []
     try:
-        for d in (ctx.staged, ctx.staged / "readings"):
-            if not stat.S_ISDIR(os.lstat(d).st_mode):
-                raise ValueError(f"{d} is not a folder")
-        try:
-            fd = os.open(ctx.staged / "readings" / "teacher_codex.jsonl", os.O_RDONLY | os.O_NOFOLLOW)
-        except FileNotFoundError:
-            return
-        except OSError as e:
-            raise ValueError(f"the reader's answers are not a plain file: {e}") from e
-        with os.fdopen(fd, "rb") as f:
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                raise ValueError("the reader's answers are not a plain file")
-            (ctx.gold / "readings").mkdir(parents=True, exist_ok=True)
-            tmp = ctx.gold / "readings" / ".teacher_codex.jsonl.partial"
-            with tmp.open("wb") as out:
-                shutil.copyfileobj(f, out)
-            os.replace(tmp, ctx.gold / "readings" / "teacher_codex.jsonl")
+        opened.append(os.open(ctx.staged, flags | os.O_DIRECTORY))
+        opened.append(os.open("readings", flags | os.O_DIRECTORY, dir_fd=opened[-1]))
+        fd = os.open("teacher_codex.jsonl", flags | os.O_NONBLOCK, dir_fd=opened[-1])
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        raise ValueError(f"the reader's answers are not a plain file under its folder: {e}") from e
     finally:
+        for d in opened:
+            os.close(d)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise ValueError("the reader's answers are not a plain file")
+        os.set_blocking(f.fileno(), True)
+        (ctx.gold / "readings").mkdir(parents=True, exist_ok=True)
+        tmp = ctx.gold / "readings" / ".teacher_codex.jsonl.partial"
+        with tmp.open("wb") as out:
+            shutil.copyfileobj(f, out)
+        os.replace(tmp, ctx.gold / "readings" / "teacher_codex.jsonl")
+
+
+def _clear(ctx: Context) -> None:
+    """The reader's folder goes whatever the step's outcome."""
+    if ctx.staged:
         shutil.rmtree(ctx.staged, ignore_errors=True)
 
 
@@ -118,7 +127,7 @@ def _snap_labels(ctx: Context) -> str:
 STEPS = [
     Step("label", lambda c: ["node", "sense/d/teacher.mjs", str(c.observed), "sense/dataset"]),
     Step("texts", lambda c: [PY, "-m", "sense.d.screen_gold", "texts", "sense/dataset", str(c.gold / "screen_texts.jsonl")]),
-    Step("read", _stage, _unstage),
+    Step("read", _stage, _unstage, _clear),
     Step("read-local", lambda c: ["node", "sense/d/review.mjs", str(c.gold / "screen_texts.jsonl"), str(c.gold / "readings"), "--reader", "llm"]),
     Step("triage", lambda c: [PY, "-m", "sense.d.screen_gold", "triage", "sense/dataset", str(c.gold / "readings"), str(c.gold / "triage"),
                               "--labels", str(c.labels)]),
@@ -146,14 +155,18 @@ def run_cycle(ctx: Context, run: Callable[[str, list[str], Path], tuple[int, str
     ctx.log.parent.mkdir(parents=True, exist_ok=True)
     done = []
     for step in steps:
-        code, out = run(step.name, step.argv(ctx), SENSE)
-        with ctx.log.open("a") as f:
-            f.write(json.dumps({"step": step.name, "code": code, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}) + "\n")
-        done.append(step.name)
-        if code != 0:
-            return {"stopped": "failed", "at": step.name, "steps": done}
-        if step.after:
-            step.after(ctx, out)
+        try:
+            code, out = run(step.name, step.argv(ctx), SENSE)
+            with ctx.log.open("a") as f:
+                f.write(json.dumps({"step": step.name, "code": code, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}) + "\n")
+            done.append(step.name)
+            if code != 0:
+                return {"stopped": "failed", "at": step.name, "steps": done}
+            if step.after:
+                step.after(ctx, out)
+        finally:
+            if step.cleanup:
+                step.cleanup(ctx)
         if step.name == "triage" and pending(ctx.labels):
             return {"stopped": "review", "at": "triage", "pending": pending(ctx.labels), "steps": done}
     return {"stopped": "owner", "at": done[-1], "steps": done}
