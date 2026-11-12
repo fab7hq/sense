@@ -148,6 +148,9 @@ def main() -> None:
     parser.add_argument("--hostlab", type=Path, default=SENSE.parent / "sandbox" / "hostlab")
     parser.add_argument("--snapshot", type=Path, default=None, help="With --from after snapshot: the snapshot the stopped cycle made")
     args = parser.parse_args()
+    names = [s.name for s in STEPS]
+    if args.start and names.index(args.start) > names.index("snapshot") and not args.snapshot:
+        parser.error(f"--from {args.start} needs --snapshot: the snapshot the stopped cycle made")
     ctx = Context(store=store.STORE, hostlab=args.hostlab, observed=SENSE.parent / "hostlab" / "runs", commit=store.head_commit())
     if args.snapshot:
         ctx.snap = args.snapshot
