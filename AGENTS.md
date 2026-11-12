@@ -9,8 +9,10 @@ before the run, never during it. What each label means is in
 ## The gold set
 
 1. **Raw data comes from local models.**
-   - HostLab's observation lab (`../hostlab`, `bin/hostlab observe all`) runs every harness on the
-     **local** tier, the Mac's Ollama. We observe the harness, not its model (the owner, 2026-10-31).
+   - HostLab's observation lab (`../hostlab`, `bin/hostlab models e2e`, then `bin/hostlab observe all`)
+     runs every harness on the **e2e** tier, `qwen3.8:27b` on the Mac's Ollama. The quick tier
+     (granite) only checks Weft; it never makes Sense's data (the owner, 2026-11-12). A screen such as a
+     question dialog or a goal past its first turn appears only when the model acts as asked.
    - It covers every scenario, including each harness's own interrupt key.
    - No cloud model makes data.
 2. **The rule labels each frame:** `sense/d/teacher.mjs`.
@@ -49,8 +51,8 @@ before the run, never during it. What each label means is in
 - **Retention:** `python -m sense.core.store clean` lists what is old and unnamed by a release;
   `--apply` deletes it.
 - **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.d.coverage
-  ~/.fab7/sense-private/labels` counts the held-out rows for each named behaviour in
-  `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class and per case kind.
+  ~/.fab7/sense-private/labels` counts the held-out rows for each of sense-d's named behaviours (S1–S3) in
+  `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class.
   It also needs training frames of every state each harness was observed showing: a floor, since a
   state close to another (a busy screen with one more line) can need many more than a dialog does.
   - It needs no model, and it runs on the splits as they will be trained.
