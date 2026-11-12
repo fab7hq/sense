@@ -23,7 +23,7 @@ from sense.d.coverage import MIN
 from sense.d.report import FRESH_SCENARIOS, harness_gaps, newest_version
 from sense.d.screen_gold import hostlab_screens
 from sense.core.jsonl import read_jsonl
-from sense.core.paths import DECISION_DATASET
+from sense.core.store import dataset_dir
 from sense.d.multitask import scenario_split_bucket
 from sense.core.normalize import decision_screen_text
 
@@ -75,7 +75,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("labels", type=Path, nargs="?", default=Path.home() / ".fab7/sense-private/labels")
     args = parser.parse_args()
-    rows = hostlab_screens(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"))
+    rows = hostlab_screens(read_jsonl(dataset_dir(args.labels) / "labeled_surface.jsonl"))
     moved = sorted(held_out_cells(rows, harness_gaps()))
     out = args.labels / "screen_split.jsonl"
     out.write_text("".join(json.dumps({"scenario_id": s, "split": "test"}) + "\n" for s in moved), encoding="utf-8")

@@ -29,7 +29,8 @@ from tokenizers import Tokenizer
 
 from sense.core.encoder import ask_tokenizer, lr_factor, new_ask_model, padded, question_row_ids, save_ask_model
 from sense.core.jsonl import read_jsonl
-from sense.core.paths import DECISION_BASE, DECISION_DATASET
+from sense.core.paths import DECISION_BASE
+from sense.core.store import dataset_dir
 from sense.e.asks import ASK_HEADS, ask_logits_of, ask_targets, batch_loss, is_real, training_rows
 from sense.core.calibrate import THRESHOLDS, mean_jaccard, sigmoid
 from sense.d.jobs import (choice_loss, entry_examples, example_rows, plan_examples, screen_examples, screens_with_checked_labels, turn_end_examples,
@@ -364,10 +365,10 @@ def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -
             rules_of.setdefault(p["ask"], []).append({"rule": p["rule"], "question": whens[p["rule"]], "relevant": p["relevant"]})
         by_job["ask"] = [{**r, "rules": rules_of.get(r["id"], [])} for r in in_split(asks) if split == "train" or is_real(r)]
     if "surface" in jobs:
-        rows, _ = screens_with_checked_labels(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"), checked_screens(labels), pending_screens(labels))
+        rows, _ = screens_with_checked_labels(read_jsonl(dataset_dir(labels) / "labeled_surface.jsonl"), checked_screens(labels), pending_screens(labels))
         by_job["surface"] = screen_examples([r for r in rows if bucket_of(r["scenario_id"]) == bucket])
     if "conversation" in jobs:
-        rows = read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl")
+        rows = read_jsonl(dataset_dir(labels) / "labeled_conversation.jsonl")
         by_job["conversation"] = entry_examples([r for r in rows if bucket_of(r["scenario_id"]) == bucket], tokenizer)
     if "recall_net" in jobs:
         windows = in_split(read_jsonl(labels / "window.jsonl") + read_jsonl(labels / "paper_window.jsonl"))

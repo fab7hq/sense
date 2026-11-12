@@ -363,7 +363,7 @@ def export_decision_bundle(checkpoint: Path, out_dir: Path, calibration: dict[st
 
 
 def main() -> None:
-    from sense.core.paths import DECISION_DATASET
+    from sense.core.store import dataset_dir
     from sense.d.multitask import FAMILIES, load_jobs, unseen_in_training
 
     parser = argparse.ArgumentParser(description="Export the decision model as sense-d")
@@ -376,9 +376,10 @@ def main() -> None:
     tokenizer = ask_tokenizer()
     train = load_jobs(args.labels, FAMILIES["all"], "train", tokenizer)
     calibration, _ = unseen_in_training(load_jobs(args.labels, FAMILIES["all"], "calibration", tokenizer), train)
-    frames = [r["frame"] for r in one_per_class(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"))]
-    entries = one_per_class(read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl"))
-    templates = [t for t in read_jsonl(DECISION_DATASET / "templates.jsonl") if t.get("kind") == "ask"]
+    dataset = dataset_dir(args.labels)
+    frames = [r["frame"] for r in one_per_class(read_jsonl(dataset / "labeled_surface.jsonl"))]
+    entries = one_per_class(read_jsonl(dataset / "labeled_conversation.jsonl"))
+    templates = [t for t in read_jsonl(dataset / "templates.jsonl") if t.get("kind") == "ask"]
     result = export_decision_bundle(args.checkpoint, args.out, calibration, frames, entries, templates, load_rules(PRACTICES), args.version)
     print(json.dumps(result, indent=2), flush=True)
 

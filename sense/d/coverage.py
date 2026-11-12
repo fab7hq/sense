@@ -18,7 +18,7 @@ from sense.d.report import (FRESH_SCENARIOS, approve_reply, HARNESS_FILES, NONE_
 from sense.core.encoder import ask_tokenizer
 from sense.core.jsonl import read_jsonl
 from sense.d.jobs import SURFACE_CLASSES
-from sense.core.paths import DECISION_DATASET
+from sense.core.store import dataset_dir
 from sense.d.multitask import FAMILIES, load_jobs, scenario_buckets, unseen_in_training
 from sense.e.rules import CONVENTION_RULE_IDS, convention_rules
 
@@ -83,7 +83,7 @@ def held_out_rows(labels: Path) -> dict[str, Any]:
     tokenizer = ask_tokenizer()
     train = load_jobs(labels, FAMILIES["all"], "train", tokenizer)
     test, _ = unseen_in_training(load_jobs(labels, FAMILIES["all"], "test", tokenizer), train)
-    entries = read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl")
+    entries = read_jsonl(dataset_dir(labels) / "labeled_conversation.jsonl")
     bucket_of = scenario_buckets(labels)
     return {
         "screens": [{**e["meta"], "truth": SURFACE_CLASSES[e["answer"]]} for e in test["surface"]],
