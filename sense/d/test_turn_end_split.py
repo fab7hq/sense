@@ -28,3 +28,13 @@ def test_a_transcript_holding_a_named_case_goes_to_test_first():
     rows.append({**reply("antigravity", True, "owner-plan"), "text": "Decisions to Confirm: OD-1. Approve to proceed?"})
     out = assign_splits(rows, need=2)
     assert next(r["split"] for r in out if r["from"] == "owner-plan") == "test"
+
+
+def test_a_recorded_transcript_keeps_its_split_when_new_transcripts_arrive(tmp_path):
+    record = tmp_path / "splits.jsonl"
+    rows = [reply("codex", i % 2 == 0, f"codex-t{i}") for i in range(20)]
+    first = {r["from"]: r["split"] for r in assign_splits(rows, need=3, record=record)}
+    more = rows + [reply("codex", True, f"codex-new{i}") for i in range(20)]
+    second = {r["from"]: r["split"] for r in assign_splits(more, need=30, record=record)}
+    assert all(second[t] == s for t, s in first.items())
+    assert any(second[f"codex-new{i}"] == "test" for i in range(20)), "a raised need fills test from the new ones"

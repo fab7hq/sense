@@ -9,37 +9,35 @@ first until it holds what it needs, then calibration until it holds 15 % of the 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from sense.core import splits
+from sense.core.store import STORE
 from sense.d.coverage import MIN
 from sense.d.report import approve_reply
 
 CALIBRATION_SHARE = 0.15
 
 
-def assign_splits(rows: list[dict[str, Any]], need: int = MIN["turn_ends_per_harness_and_answer"]) -> list[dict[str, Any]]:
+def assign_splits(rows: list[dict[str, Any]], need: int = MIN["turn_ends_per_harness_and_answer"], record: Path | None = None) -> list[dict[str, Any]]:
+    """Each row with its transcript's split: the recorded one, or for a new transcript, test while that harness's
+    test split is short of replies that ask or that report, then calibration, then train (core/splits.py)."""
     split_of: dict[str, str] = {}
     for harness in sorted({r["harness"] for r in rows}):
-        mine = [r for r in rows if r["harness"] == harness]
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for r in mine:
-            groups[r["from"]].append(r)
-        asks = reports = calibration = 0
-        named_first = lambda t: (not any(approve_reply(r) for r in groups[t]), hashlib.sha256(t.encode()).hexdigest())
-        for transcript in sorted(groups, key=named_first):
-            group = groups[transcript]
-            g_asks = sum(r["asks"] for r in group)
-            if any(approve_reply(r) for r in group) or (asks < need and g_asks) or (reports < need and len(group) > g_asks):
-                split_of[transcript], asks, reports = "test", asks + g_asks, reports + len(group) - g_asks
-            elif calibration < CALIBRATION_SHARE * len(mine):
-                split_of[transcript], calibration = "calibration", calibration + len(group)
-            else:
-                split_of[transcript] = "train"
+        for r in rows:
+            if r["harness"] == harness:
+                groups[r["from"]].append(r)
+        asks = lambda units: sum(r["asks"] for u in units for r in groups[u])
+        reports = lambda units: sum(not r["asks"] for u in units for r in groups[u])
+        wanted = lambda test, u: (asks(test) < need and asks([u]) > 0) or (reports(test) < need and reports([u]) > 0)
+        named = {t for t, g in groups.items() if any(approve_reply(r) for r in g)}
+        split_of |= splits.keep_or_assign(record, {t: len(g) for t, g in groups.items()}, wanted, CALIBRATION_SHARE,
+                                          reason=f"turn_end {harness}: coverage first", first=named)
     return [{**r, "split": split_of[r["from"]]} for r in rows]
 
 
@@ -48,7 +46,7 @@ def main() -> None:
     parser.add_argument("labels", type=Path)
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.labels.read_text(encoding="utf-8").splitlines() if line.strip()]
-    out = assign_splits(rows)
+    out = assign_splits(rows, record=STORE / "splits" / "d" / "turn_end.jsonl")
     args.labels.write_text("".join(json.dumps(r) + "\n" for r in out), encoding="utf-8")
     os.chmod(args.labels, 0o600)
     counts: dict[str, int] = defaultdict(int)

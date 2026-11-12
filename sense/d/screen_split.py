@@ -23,7 +23,8 @@ from sense.d.coverage import MIN
 from sense.d.report import FRESH_SCENARIOS, harness_gaps, newest_version
 from sense.d.screen_gold import hostlab_screens
 from sense.core.jsonl import read_jsonl
-from sense.core.store import dataset_dir
+from sense.core import splits
+from sense.core.store import STORE, dataset_dir
 from sense.d.multitask import scenario_split_bucket
 from sense.core.normalize import decision_screen_text
 
@@ -35,15 +36,16 @@ def screen_text(r: dict[str, Any]) -> str:
 
 
 def held_out_cells(rows: list[dict[str, Any]], gaps: dict[str, list[str]], need: dict[str, int] = NEED,
-                   text: Callable[[dict[str, Any]], str] = screen_text) -> set[str]:
-    """The scenario cells moved to test."""
+                   text: Callable[[dict[str, Any]], str] = screen_text, known: dict[str, str] | None = None) -> set[str]:
+    """The new scenario cells moved to test. A cell in `known` (the store's record) keeps its split."""
+    known = known or {}
     texts = {id(r): text(r) for r in rows}
     moved: set[str] = set()
     for harness in sorted({r["frame"]["harness"] for r in rows}):
         mine = [r for r in rows if r["frame"]["harness"] == harness]
         newest = newest_version(harness, [r["frame"]["host_version"] for r in mine])
         states = gaps.get(harness, [])
-        split = lambda r: "test" if r["scenario_id"] in moved else scenario_split_bucket(r["scenario_id"])
+        split = lambda r: known.get(r["scenario_id"]) or ("test" if r["scenario_id"] in moved else scenario_split_bucket(r["scenario_id"]))
 
         def short() -> set[str]:
             seen = {texts[id(r)] for r in mine if split(r) == "train"}
@@ -60,7 +62,7 @@ def held_out_cells(rows: list[dict[str, Any]], gaps: dict[str, list[str]], need:
             wanted = short()
             if not wanted:
                 break
-            if scenario_split_bucket(sid) == "test":
+            if sid in known or scenario_split_bucket(sid) == "test":
                 continue
             group = cells[sid]
             on_newest = [r for r in group if r["frame"]["host_version"] == newest]
@@ -76,12 +78,17 @@ def main() -> None:
     parser.add_argument("labels", type=Path, nargs="?", default=Path.home() / ".fab7/sense-private/labels")
     args = parser.parse_args()
     rows = hostlab_screens(read_jsonl(dataset_dir(args.labels) / "labeled_surface.jsonl"))
-    moved = sorted(held_out_cells(rows, harness_gaps()))
+    record = STORE / "splits" / "d" / "screen.jsonl"
+    known = splits.read(record)
+    moved = held_out_cells(rows, harness_gaps(), known=known)
+    new = {sid: "test" if sid in moved else scenario_split_bucket(sid) for sid in {r["scenario_id"] for r in rows} - set(known)}
+    splits.append(record, new, reason="screen cells: hash bucket, or test while coverage is short")
+    final = known | new
+    overrides = {sid: s for sid, s in sorted(final.items()) if s != scenario_split_bucket(sid)}
     out = args.labels / "screen_split.jsonl"
-    out.write_text("".join(json.dumps({"scenario_id": s, "split": "test"}) + "\n" for s in moved), encoding="utf-8")
+    out.write_text("".join(json.dumps({"scenario_id": s, "split": split}) + "\n" for s, split in overrides.items()), encoding="utf-8")
     os.chmod(out, 0o600)
-    print(json.dumps({"moved_to_test": len(moved), "by_harness": {h: sum(s.startswith(f"{h}:") for s in moved) for h in sorted({s.split(":")[0] for s in moved})}}))
-
+    print(json.dumps({"new_cells": len(new), "moved_to_test": len(moved), "overrides": len(overrides)}))
 
 if __name__ == "__main__":
     main()

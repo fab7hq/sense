@@ -29,3 +29,13 @@ def test_cells_holding_a_short_gap_state_on_the_newest_version_go_to_test_until_
 def test_nothing_moves_when_the_hash_split_already_holds_enough():
     rows = cells(30)
     assert held_out_cells(rows, gaps={}, need={"screens": 1, "gap": 1, "fresh": 0}, text=LINE) == set()
+
+
+def test_a_known_cell_keeps_its_split_and_only_new_cells_are_walked():
+    rows = cells(12)
+    first = held_out_cells(rows, gaps={"agy": ["waiting_permission"]}, need={"screens": 40, "gap": 20, "fresh": 0}, text=LINE)
+    known = {r["scenario_id"]: ("test" if r["scenario_id"] in first else scenario_split_bucket(r["scenario_id"])) for r in rows}
+    more = rows + cells(12, scenario="permission_prompt_b")
+    again = held_out_cells(more, gaps={"agy": ["waiting_permission"]}, need={"screens": 80, "gap": 60, "fresh": 0}, text=LINE, known=known)
+    assert not (again & set(known)), "a known cell is never moved"
+    assert again, "a raised need takes new cells"
