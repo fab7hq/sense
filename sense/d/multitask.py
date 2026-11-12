@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import random
 import time
 from pathlib import Path
@@ -35,10 +34,10 @@ from sense.d.base import select_device
 
 # Examples a step takes from each job: a screen is 7 rows, an entry 5, a reply 1.
 EXAMPLES_PER_BATCH = {"surface": 8, "conversation": 12, "turn_end": 32}
-# The share of an epoch's question rows each smaller job is repeated up to beside the largest one, and the
-# most times any example repeats in an epoch.
-MIN_ROW_SHARE = {"surface": 0.075, "conversation": 0.075, "turn_end": 0.03}
-MAX_REPEATS = 20
+# How many times each job's examples are seen per epoch. These are the counts the last release trained with,
+# so a new release changes its data, not how often each job is seen. The 670 replies need many passes beside
+# 75,775 screen rows.
+REPEATS = {"surface": 1, "conversation": 3, "turn_end": 20}
 FAMILIES = {"screen": ["surface", "conversation"], "turn_end": ["turn_end"]}
 FAMILIES["all"] = [job for jobs in FAMILIES.values() for job in jobs]
 
@@ -48,20 +47,8 @@ def item_rows(job: str, item: dict[str, Any]) -> int:
 
 
 def repeats_for(by_job: dict[str, list[Any]]) -> dict[str, int]:
-    """How often each job's examples repeat an epoch: the job with the most rows once, the others up to their
-    row share beside it, at most `MAX_REPEATS`. Worked out on every job's data, then kept for a job trained
-    alone, so a job's exposure is the same alone and together."""
-    rows = {job: sum(item_rows(job, x) for x in items) for job, items in by_job.items()}
-    repeats = {job: 1 for job in by_job}
-    if not rows:
-        return repeats
-    largest = max(rows, key=rows.__getitem__)
-    others = sum(MIN_ROW_SHARE.get(job, 0.0) for job in by_job if job != largest)
-    for job in by_job:
-        if job != largest and rows[job]:
-            target = MIN_ROW_SHARE.get(job, 0.0) * rows[largest] / (1 - others)
-            repeats[job] = min(MAX_REPEATS, max(1, math.ceil(target / rows[job])))
-    return repeats
+    """Each job's repeats an epoch, the same whether it trains alone or beside the others."""
+    return {job: REPEATS.get(job, 1) for job in by_job}
 
 
 def epoch_batches(by_job: dict[str, list[Any]], repeats: dict[str, int], rng: random.Random) -> list[tuple[str, list[Any]]]:

@@ -9,8 +9,7 @@ from tokenizers import Tokenizer
 from sense.d.jobs import entry_examples, screen_examples, turn_end_examples
 from sense.d.multitask import (
     FAMILIES,
-    MAX_REPEATS,
-    MIN_ROW_SHARE,
+    REPEATS,
     average_precision,
     epoch_batches,
     item_rows,
@@ -49,27 +48,17 @@ def test_all_means_the_three_state_jobs():
     assert FAMILIES["all"] == ["surface", "conversation", "turn_end"]
 
 
-def test_every_job_trains_each_epoch_and_small_jobs_repeat_to_their_share_of_rows():
+def test_every_job_trains_each_epoch_and_its_examples_repeat_as_the_table_says():
     by_job = {"surface": screen_examples([SCREEN] * 40), "turn_end": turn_end_examples([REPLY] * 3)}
     batches = epoch_batches(by_job, repeats_for(by_job), random.Random(0))
-    rows = {job: 0 for job in by_job}
-    for job, items in batches:
-        rows[job] += sum(item_rows(job, x) for x in items)
-    assert sum(len(items) for job, items in batches if job == "surface") == 40
-    assert rows["turn_end"] / sum(rows.values()) >= MIN_ROW_SHARE["turn_end"] * 0.8
-    assert {job for job, items in batches} == set(by_job)
-
-
-def test_no_example_repeats_more_than_the_limit_an_epoch():
-    by_job = {"surface": screen_examples([SCREEN] * 400), "turn_end": turn_end_examples([REPLY])}
-    assert repeats_for(by_job)["turn_end"] == MAX_REPEATS
+    seen = {job: sum(len(items) for j, items in batches if j == job) for job in by_job}
+    assert seen == {"surface": 40 * REPEATS["surface"], "turn_end": 3 * REPEATS["turn_end"]}
+    assert REPEATS["turn_end"] > REPEATS["conversation"] > REPEATS["surface"] == 1
 
 
 def test_a_job_trained_alone_repeats_as_it_does_beside_the_others():
     together = {"surface": screen_examples([SCREEN] * 40), "turn_end": turn_end_examples([REPLY] * 3)}
-    repeats = repeats_for(together)
-    alone = epoch_batches({"turn_end": together["turn_end"]}, repeats, random.Random(0))
-    assert sum(len(items) for _, items in alone) == 3 * repeats["turn_end"] > 3
+    assert repeats_for({"turn_end": together["turn_end"]}) == {"turn_end": repeats_for(together)["turn_end"]}
 
 
 def test_every_kind_of_job_gives_a_loss_that_trains_the_model():
