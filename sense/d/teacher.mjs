@@ -125,9 +125,9 @@ const GOAL_CHECK_AFTER_TURN = /goal achievement skeptic/i;
 const GOAL_BETWEEN_TURNS = /Pursuing goal/i;
 // A goal the harness has marked done: nothing more runs for it.
 const GOAL_ACHIEVED = /Goal achieved/i;
-// A bare spinner line, its words then dots alone ("*  Generating..."): Antigravity draws it above a tip and the queued
+// A bare spinner line, a star or a braille spinner glyph, then words and dots alone ("⢿  Generating..."): Antigravity draws it above a tip and the queued
 // messages, so it can sit further up than the screen's last lines.
-const SPINNER_LINE = /^\s*\*\s+\S[^()]*(?:\.\.\.|…)\s*$/;
+const SPINNER_LINE = /^\s*[*\u2800-\u28ff]\s+\S[^()]*(?:\.\.\.|…)\s*$/;
 
 /** A settled frame after the interrupt key, showing a screen with no sign of work on it: the turn has ended. */
 function idleAfterInterrupt(frame, bottomTail) {

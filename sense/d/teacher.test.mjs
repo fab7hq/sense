@@ -374,7 +374,9 @@ test("a spinner line above queued messages is a turn at work, after the turn's S
   const frame = spinner => ({harness: 'antigravity', scenario: 'turn_ends_reporting', hook: {hook_state: 'turn_ended', last_hook: 'Stop'},
     screen: {bottom_lines: ['  Would you like me to proceed with this plan?', spinner, '└ Tip: Press ctrl+r to review pending artifacts.',
       '▸ Without running tools, state in one sentence th... (alt+m to send immediately)', '───', '>', '───', '  Press up to edit queued messages  Gemini 3.8 Flash · low']}});
-  for (const spinner of ['*  Generating...', '*  Working...', '*  Running command...']) assert.equal(labelFrameDeterministic(frame(spinner)).class_name, 'working', spinner);
+  for (const spinner of ['*  Generating...', '⢿  Working...', '⠋  Running command...', '⣾  Generating...']) {
+    assert.equal(labelFrameDeterministic(frame(spinner)).class_name, 'working', spinner);
+  }
   assert.equal(labelFrameDeterministic(frame('  ok')).class_name, 'idle_ready');
 });
 
