@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from sense.core import decisions
 from sense.core.jsonl import read_jsonl, write_jsonl
 from sense.core.normalize import decision_screen_text
 from sense.core.triage import UNSURE_BELOW
@@ -172,7 +173,7 @@ def main() -> None:
         return
     readings = read_readings(args.readings)
     checked_path = args.labels / "checked_screen.jsonl"
-    checked = {r["text_sha256"]: r["class_name"] for r in read_jsonl(checked_path)} if checked_path.exists() else {}
+    checked = {k: d["class_name"] for k, d in decisions.current(checked_path, "text_sha256").items()}
     files = triage(rows, readings, tuple(args.counted.split(",")), checked=checked)
     pending = [{"text_sha256": x["text_sha256"]} for k in ("review_models_vs_rule", "review_split", "review_same_screen") for x in files[k]]
     write_jsonl(args.labels / "screen_pending.jsonl", pending)

@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from sense.core import decisions
 from sense.core.jsonl import read_jsonl, write_jsonl
 from sense.core.triage import UNSURE_BELOW
 
@@ -121,7 +122,7 @@ def main() -> None:
     else:
         rows = read_jsonl(args.private / "queue" / "plan_generated.jsonl")
         checked_path = args.private / "labels" / "checked_plan.jsonl"
-        checked = {c["id"]: c for c in read_jsonl(checked_path)} if checked_path.exists() else {}
+        checked = decisions.current(checked_path, "id")
         out = triage(rows, read_readings(args.readings), tuple(args.counted.split(",")), checked)
         write_jsonl(args.private / "labels" / "generated_plan.jsonl", out["gold"])
         for name in ("review_readers_vs_ask", "review_split"):

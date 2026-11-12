@@ -29,7 +29,8 @@ before the run, never during it. What each label means is in
    - the rule and the counted reader agree: gold, with 5 % audited;
    - anything else goes to review.
 5. **The harness reviews** by group, then text by text.
-   - Each decision goes to `~/.fab7/sense-private/labels/checked_screen.jsonl`, with its reason.
+   - Each decision is appended to `~/.fab7/sense-private/labels/checked_screen.jsonl` with its reason
+     (`sense.core.decisions.record`); a later decision supersedes, nothing is rewritten.
    - A pattern that repeats is fixed in `teacher.mjs`, and everything is labelled again.
    - Texts not yet checked (`screen_pending.jsonl`) stay out of training.
 

@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sense.core import decisions
 from sense.core.jsonl import read_jsonl
 from sense.e.asks import ASK_HEADS, derive_result
 from sense.core.normalize import decision_chosen_text
@@ -109,7 +110,7 @@ def main() -> None:
         return
     items = {i["id"]: i for i in json.loads(args.queue.read_text())["items"]}
     checked_file = labels / "checked_chosen.jsonl"
-    checked = {c["id"]: c for c in read_jsonl(checked_file)} if checked_file.exists() else {}
+    checked = decisions.current(checked_file, "id")
     asks, rules, review = answers_to_rows(items, read_jsonl(args.answers), sorted(whens), checked)
     write_jsonl(labels / "chosen_ask.jsonl", asks)
     write_jsonl(labels / "chosen_rule.jsonl", rules)

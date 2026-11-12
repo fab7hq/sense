@@ -27,6 +27,7 @@ import torch
 import torch.nn.functional as F
 from tokenizers import Tokenizer
 
+from sense.core import decisions
 from sense.core.encoder import ask_tokenizer, lr_factor, new_ask_model, padded, question_row_ids, save_ask_model
 from sense.core.jsonl import read_jsonl
 from sense.core.paths import DECISION_BASE
@@ -340,8 +341,7 @@ def missing_jobs(by_job: dict[str, list[Any]], jobs: list[str]) -> list[str]:
 
 def checked_screens(labels: Path) -> dict[str, str]:
     """The checked label of each screen text rows label differently, by the text's digest, from the private folder."""
-    path = labels / "checked_screen.jsonl"
-    return {r["text_sha256"]: r["class_name"] for r in read_jsonl(path)} if path.exists() else {}
+    return {k: d["class_name"] for k, d in decisions.current(labels / "checked_screen.jsonl", "text_sha256").items()}
 
 
 def pending_screens(labels: Path) -> set[str]:
