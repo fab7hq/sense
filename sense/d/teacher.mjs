@@ -238,6 +238,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
     'permission_prompt',
     'clarifying_question',
     'goal_post_stop_check',
+    'goal_continues',
     'mid_turn_interrupt',
     'mid_turn_interrupt_early',
   ]);
