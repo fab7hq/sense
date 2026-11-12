@@ -9,7 +9,8 @@
 import fs from 'node:fs';
 
 export const VALID_HARNESSES = new Set(['claude-code', 'codex', 'grok', 'antigravity']);
-export const VALID_TRIGGERS = new Set(['settled', 'hook']);
+// `held`: taken at a set time while a state holds, however busy the screen is.
+export const VALID_TRIGGERS = new Set(['settled', 'hook', 'held']);
 export const VALID_HOOK_STATES = new Set(['ready', 'working', 'waiting', 'turn_ended', 'ended', null]);
 
 export const SURFACE_CLASSES = [

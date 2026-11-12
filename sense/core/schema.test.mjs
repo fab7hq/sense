@@ -58,6 +58,8 @@ test('validateObserveFrame accepts valid hostlab.observe.frame/1 rows and reject
   };
 
   assert.deepEqual(validateObserveFrame(validFrame), []);
+  assert.deepEqual(validateObserveFrame({...validFrame, trigger: 'held', pty: {...validFrame.pty, ms_since_last_output: 40}}), [],
+    'a held frame is taken at a set time while a state holds, however recent the last output');
 
   const invalidFrame = {
     ...validFrame,
