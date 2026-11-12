@@ -60,22 +60,35 @@ class Step:
 
 def _stage(ctx: Context) -> list[str]:
     """The Codex reader runs in a sample container, which sees only the lab's runs: the texts and the answers so
-    far go there, and its answers come back."""
-    ctx.staged.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ctx.gold / "screen_texts.jsonl", ctx.staged / "screen_texts.jsonl")
-    (ctx.staged / "readings").mkdir(exist_ok=True)
+    far go into a fresh owner-only folder there, and its answers come back."""
+    if ctx.staged.is_symlink() or ctx.staged.exists():
+        shutil.rmtree(ctx.staged) if ctx.staged.is_dir() and not ctx.staged.is_symlink() else ctx.staged.unlink()
+    (ctx.staged / "readings").mkdir(parents=True)
+    for d in (ctx.staged, ctx.staged / "readings"):
+        d.chmod(0o700)
+    _copy_in(ctx.gold / "screen_texts.jsonl", ctx.staged / "screen_texts.jsonl")
     answered = ctx.gold / "readings" / "teacher_codex.jsonl"
     if answered.exists():
-        shutil.copyfile(answered, ctx.staged / "readings" / "teacher_codex.jsonl")
+        _copy_in(answered, ctx.staged / "readings" / "teacher_codex.jsonl")
     return [str(ctx.hostlab / "bin" / "hostlab"), "sample", "node", str(SENSE / "sense" / "d" / "codex_reader.mjs"),
             "/runs/sense-read/screen_texts.jsonl", "/runs/sense-read/readings"]
 
 
+def _copy_in(src: Path, dst: Path) -> None:
+    shutil.copyfile(src, dst)
+    dst.chmod(0o600)
+
+
 def _unstage(ctx: Context, _: str) -> None:
+    """The reader's answers come back only as a plain file inside the staged folder, never through a link; the
+    staged folder is then removed."""
     got = ctx.staged / "readings" / "teacher_codex.jsonl"
+    if got.is_symlink() or (got.exists() and not got.is_file()):
+        raise ValueError(f"{got} is not a plain file")
     if got.exists():
         (ctx.gold / "readings").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(got, ctx.gold / "readings" / "teacher_codex.jsonl")
+        shutil.copyfile(got, ctx.gold / "readings" / "teacher_codex.jsonl", follow_symlinks=False)
+    shutil.rmtree(ctx.staged)
 
 
 def _snapshot(ctx: Context, out: str) -> None:

@@ -101,3 +101,29 @@ def test_the_codex_readers_answers_go_to_its_container_and_come_back(tmp_path):
 
     cycle.run_cycle(ctx, reader)
     assert (readings / "teacher_codex.jsonl").read_text() == '{"old": 1}\n{"new": 2}\n'
+
+
+def test_the_staged_folder_is_owner_only_and_removed_and_a_linked_answer_is_refused(tmp_path):
+    import os, stat
+    import pytest
+    ctx, out = setup(tmp_path, pending=1)
+    seen = {}
+
+    def reader(step, argv, cwd):
+        if step == "read":
+            seen["mode"] = stat.S_IMODE(ctx.staged.stat().st_mode)
+        return 0, out.get(step, "")
+
+    cycle.run_cycle(ctx, reader)
+    assert seen["mode"] == 0o700 and not ctx.staged.exists()
+
+    secret = tmp_path / "secret"
+    secret.write_text("no")
+
+    def linker(step, argv, cwd):
+        if step == "read":
+            os.symlink(secret, ctx.staged / "readings" / "teacher_codex.jsonl")
+        return 0, out.get(step, "")
+
+    with pytest.raises(ValueError):
+        cycle.run_cycle(ctx, linker)
