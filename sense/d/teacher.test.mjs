@@ -340,6 +340,13 @@ test('after Stop, a screen that shows a check running is post-hook work; a busy 
   assert.equal(labelFrameDeterministic(frame('claude-code', ['✻ Brewed for 11s · done 1:07 PM', rule, '❯', rule, '  ⏸ manual mode on · ? for shortcuts'])).class_name, 'idle_ready');
 });
 
+test("a goal's own check after its turn is post-hook work, whatever its sub-agents' hooks say", () => {
+  const frame = lines => ({harness: 'grok', scenario: 'goal_continues', hook: {hook_state: 'working', last_hook: 'PostToolUse'}, screen: {bottom_lines: lines}});
+  const footer = ['  │ ❯  │', '  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts'];
+  assert.equal(labelFrameDeterministic(frame(['  3  8:00 PM', '  ◆ Subagent running: “goal achievement skeptic” · Waiting for response...', '  * Verifying... 28s  9m40s [stop]', ...footer])).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(frame(['  ◆ Subagent running: “goal plan writer” · Waiting for response...', '  * Waiting for subagent... 0.0s [stop]', ...footer])).class_name, 'working', 'planning the goal comes before any turn');
+});
+
 test('frames of one scenario in one session share a split group, whatever their order', () => {
   const frame = (runId, cols, scenario) => ({run_id: runId, harness: 'codex', scenario, dims: {cols, rows: 24}, hook: {hook_state: 'ready'}, screen: {bottom_lines: ['› ']}});
   const id = (f, idx) => labelFrameDeterministic(f, idx).scenario_id;
