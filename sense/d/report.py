@@ -44,10 +44,14 @@ def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(n) for n in found.group().split(".")) if found else ()
 
 
+def observed(harness: str, version: str) -> bool:
+    """A version a harness was observed at; a fixture's placeholder (`<harness>-1.0`) is not one."""
+    return not re.match(rf"{re.escape(harness)}-\d", version)
+
+
 def newest_version(harness: str, versions: list[str]) -> str | None:
-    """The newest version a harness was observed at; a fixture's placeholder (`<harness>-1.0`) is not one."""
-    observed = [v for v in versions if not re.match(rf"{re.escape(harness)}-\d", v)]
-    return max(observed, key=version_key, default=None)
+    """The newest version a harness was observed at."""
+    return max((v for v in versions if observed(harness, v)), key=version_key, default=None)
 
 
 def harness_gaps(folder: Path = HARNESS_FILES) -> dict[str, list[str]]:

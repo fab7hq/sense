@@ -23,7 +23,10 @@ def enough():
     many = [{"slug": f"p{i}"} for i in range(20)]
     plan_asks = [{"case": c, "plans": many, "truth": None} for c in ("names_plan", "continues", "new_plan", "shares_words", "unrelated")
                  for _ in range(MIN["plan_asks_per_case"])]
-    return dict(screens=screens, entries=entries, asks=asks, turn_ends=turn_ends, plan_asks=plan_asks, harnesses=HARNESSES, gaps=GAPS)
+    shown = {(s["harness"], s["truth"]) for s in screens}
+    train_screens = [screen(h, "2.0", t) for h, t in sorted(shown) for _ in range(MIN["train_frames_per_state"])]
+    return dict(screens=screens, train_screens=train_screens, entries=entries, asks=asks, turn_ends=turn_ends, plan_asks=plan_asks,
+                harnesses=HARNESSES, gaps=GAPS)
 
 
 def test_rows_that_meet_every_minimum_leave_no_shortfall():
@@ -41,6 +44,7 @@ def test_a_gap_state_counts_only_the_newest_version():
     rows = enough()
     rows["screens"] = [s if s["truth"] != "waiting_permission" else {**s, "version": "1.0"} for s in rows["screens"]]
     rows["screens"].append(screen("antigravity", "2.0", "working"))
+    rows["train_screens"] += [screen("antigravity", "2.0", "working") for _ in range(MIN["train_frames_per_state"])]
     assert [c["name"] for c in shortfalls(checks(**rows))] == ["S1.a antigravity 2.0 waiting_permission"]
 
 
@@ -51,3 +55,16 @@ def test_antigravitys_approve_reply_and_a_20_plan_workspace_are_each_needed():
     names = [c["name"] for c in shortfalls(checks(**rows))]
     assert "S3.a antigravity approve to proceed" in names
     assert "S6.a none kinds in a 20+ plan workspace" in names
+
+
+def test_a_state_a_harness_shows_needs_training_frames_and_a_placeholder_does_not_count():
+    rows = enough()
+    rows["train_screens"] = [t for t in rows["train_screens"] if (t["harness"], t["truth"]) != ("grok", "idle_ready")]
+    rows["train_screens"] += [screen("grok", "grok-1.0", "idle_ready") for _ in range(MIN["train_frames_per_state"])]
+    assert [c["name"] for c in shortfalls(checks(**rows))] == ["training frames: grok idle_ready"]
+
+
+def test_a_state_seen_only_in_a_placeholder_needs_no_training_frames():
+    rows = enough()
+    rows["screens"].append(screen("grok", "grok-1.0", "working_post_hook"))
+    assert shortfalls(checks(**rows)) == []

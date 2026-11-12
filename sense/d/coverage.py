@@ -1,6 +1,7 @@
 """Coverage before training (sense/AGENTS.md, Training step 0): the held-out rows every named behaviour of
-plans/sense-harden/spec/cases.md needs, on every harness, counted without a model. It passes only when no count
-falls short of its minimum; a shortfall is fixed with data, never with a lower minimum.
+plans/sense-harden/spec/cases.md needs, on every harness, and the training frames of every state a harness was
+observed showing, counted without a model. It passes only when no count falls short of its minimum; a shortfall
+is fixed with data, never with a lower minimum.
 
     python -m sense.d.coverage ~/.fab7/sense-private/labels
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from sense.d.report import (FRESH_SCENARIOS, approve_reply, HARNESS_FILES, NONE_CASES, harness_gaps, held_out, lists_items, newest_version,
-                            plan_pick_rows)
+                            observed, plan_pick_rows)
 from sense.core.encoder import ask_tokenizer
 from sense.core.jsonl import read_jsonl
 from sense.d.jobs import SURFACE_CLASSES
@@ -24,6 +25,8 @@ from sense.e.rules import CONVENTION_RULE_IDS, convention_rules
 
 # Each minimum is the held-out rows one check needs; a new named behaviour or harness gets its minimum here.
 MIN = {
+    "train_frames_per_state": 10,      # observed training frames of each state a harness shows: a floor, not a guarantee;
+                                       # a dialog was read from 7, a one-line change to a busy screen failed at 30
     "screens_per_harness": 50,         # S1: frames on each harness's newest observed version
     "gap_frames": 20,                  # S1.a: each state a harness file names a gap for, on the newest version
     "fresh_launch_frames": 1,          # S2: a fresh launch on each harness
@@ -44,11 +47,14 @@ def check(name: str, have: int, need: int) -> dict[str, Any]:
     return {"name": name, "have": have, "need": need}
 
 
-def checks(screens: list[dict[str, Any]], entries: list[dict[str, Any]], asks: list[dict[str, Any]], turn_ends: list[dict[str, Any]],
-           plan_asks: list[dict[str, Any]], harnesses: list[str], gaps: dict[str, list[str]]) -> list[dict[str, Any]]:
+def checks(screens: list[dict[str, Any]], train_screens: list[dict[str, Any]], entries: list[dict[str, Any]], asks: list[dict[str, Any]],
+           turn_ends: list[dict[str, Any]], plan_asks: list[dict[str, Any]], harnesses: list[str], gaps: dict[str, list[str]]) -> list[dict[str, Any]]:
     """Every count the named behaviours and the per-harness jobs need, with its minimum."""
     out = []
     for h in harnesses:
+        trained = Counter(s["truth"] for s in train_screens if s["harness"] == h and observed(h, s["version"]))
+        shown = {s["truth"] for s in screens + train_screens if s["harness"] == h and observed(h, s["version"])}
+        out += [check(f"training frames: {h} {t}", trained[t], MIN["train_frames_per_state"]) for t in sorted(shown)]
         mine = [s for s in screens if s["harness"] == h]
         newest = newest_version(h, [s["version"] for s in mine])
         latest = [s for s in mine if s["version"] == newest]
@@ -87,6 +93,7 @@ def held_out_rows(labels: Path) -> dict[str, Any]:
     bucket_of = scenario_buckets(labels)
     return {
         "screens": [{**e["meta"], "truth": SURFACE_CLASSES[e["answer"]]} for e in test["surface"]],
+        "train_screens": [{**e["meta"], "truth": SURFACE_CLASSES[e["answer"]]} for e in train["surface"]],
         "entries": [e for e in entries if bucket_of(e["scenario_id"]) == "test"],
         "asks": test["ask"],
         "turn_ends": held_out(labels, "turn_end"),

@@ -45,6 +45,8 @@ before the run, never during it. What each label means is in
 - **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.d.coverage
   ~/.fab7/sense-private/labels` counts the held-out rows for each named behaviour in
   `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class and per case kind.
+  It also needs training frames of every state each harness was observed showing: a floor, since a
+  state close to another (a busy screen with one more line) can need many more than a dialog does.
   - It needs no model, and it runs on the splits as they will be trained.
   - It must pass before the local run, and again before any paid run. A shortfall is fixed with
     data (HostLab observation, the owner's sessions, generation), never with a lower minimum.
