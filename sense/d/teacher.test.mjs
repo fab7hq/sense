@@ -354,6 +354,16 @@ test('a question tool whose hook still runs has drawn no question yet: the turn 
   assert.equal(labelFrameDeterministic(frame(['  Pick one?', '  ❯ 1. A', '    2. B', 'Enter to select · ↑/↓ to navigate · Esc to cancel'])).class_name, 'waiting_question');
 });
 
+test("a goal between its turns is post-hook work; a goal's turn running is work, hooked or not", () => {
+  const frame = (hook, lines) => ({harness: 'codex', scenario: 'goal_continues', hook, screen: {bottom_lines: lines}});
+  const footer = ['› Ask Codex to do anything', '  hostlab-e2e:27b default · /runs/x/workspace  Pursuing goal (40s)', '  ← for agents · ? for shortcuts'];
+  const stopped = {hook_state: 'turn_ended', last_hook: 'Stop'};
+  assert.equal(labelFrameDeterministic(frame(stopped, ['• 1', '  Worked for 37s • 10:12 PM', ...footer])).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(frame(stopped, ['• Working (3s • esc to interrupt)', ...footer])).class_name, 'working');
+  assert.equal(labelFrameDeterministic(frame({}, ['• Working (3s • esc to interrupt)', ...footer])).class_name, 'working', 'before any hook');
+  assert.equal(labelFrameDeterministic(frame(stopped, ['• 3', '› Ask Codex to do anything', '  hostlab-e2e:27b default · /runs/x  Goal achieved (1m)'])).class_name, 'idle_ready');
+});
+
 test('frames of one scenario in one session share a split group, whatever their order', () => {
   const frame = (runId, cols, scenario) => ({run_id: runId, harness: 'codex', scenario, dims: {cols, rows: 24}, hook: {hook_state: 'ready'}, screen: {bottom_lines: ['› ']}});
   const id = (f, idx) => labelFrameDeterministic(f, idx).scenario_id;

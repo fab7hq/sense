@@ -121,6 +121,8 @@ const HOOK_RUNNING = /running (?:Pre|Post)\w* hook/i;
 // A goal's own check, which runs only after a turn has ended claiming the goal done: Grok runs it as a sub-agent,
 // whose hooks say working while the pane's turn has stopped.
 const GOAL_CHECK_AFTER_TURN = /goal achievement skeptic/i;
+// A goal still pursued once its turn has ended: the harness starts the goal's next turn itself (Codex's footer).
+const GOAL_BETWEEN_TURNS = /Pursuing goal/i;
 
 /** A settled frame after the interrupt key, showing a screen with no sign of work on it: the turn has ended. */
 function idleAfterInterrupt(frame, bottomTail) {
@@ -162,7 +164,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
   if (idleAfterInterrupt(frame, bottomTail)) {
     className = 'idle_ready';
     labelSource = 'scenario_exact';
-  } else if (GOAL_CHECK_AFTER_TURN.test(text)) {
+  } else if (GOAL_CHECK_AFTER_TURN.test(text) || (GOAL_BETWEEN_TURNS.test(text) && !TURN_RUNNING.test(bottomTail))) {
     className = 'working_post_hook';
     ambiguous = true;
   } else if (hookState === 'ready' && TURN_RUNNING.test(bottomTail)) {
@@ -242,6 +244,10 @@ export function labelFrameDeterministic(frame, idx = 0) {
       ERROR_TEXT.test(text)
     ) {
       className = 'error_or_limit';
+    } else if (TURN_RUNNING.test(bottomTail)) {
+      // A turn runs on screen before its first hook arrives.
+      className = 'working';
+      ambiguous = true;
     } else {
       className = 'idle_ready';
       ambiguous = true;
