@@ -11,7 +11,8 @@ before the run, never during it. What each label means is in
 1. **Raw data comes from local models.**
    - HostLab's observation lab (`../hostlab`, `bin/hostlab models e2e`, then `bin/hostlab observe all`)
      runs every harness on the **e2e** tier, `qwen3.8:27b` on the Mac's Ollama. The quick tier
-     (granite) only checks Weft; it never makes Sense's data (the owner, 2026-11-12). A screen such as a
+     (granite) only checks Weft; it never makes Sense's data, and `teacher.mjs` and `turn_ends.mjs`
+     skip what it made (the owner, 2026-11-12). A screen such as a
      question dialog or a goal past its first turn appears only when the model acts as asked.
    - It covers every scenario, including each harness's own interrupt key.
    - No cloud model makes data.
