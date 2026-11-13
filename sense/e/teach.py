@@ -157,7 +157,7 @@ def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) 
 
 def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl", shard: tuple[int, int] = (0, 1)) -> int:
     """Labels the Asks in `asks` (the written ones, or the owner's in the private store) this teacher has not labelled
-    yet in this round, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every n-th Ask from the
+    in any round, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every n-th Ask from the
     i-th, so n processes can label one file side by side."""
     rules = teacher_rules()
     digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
@@ -165,7 +165,7 @@ def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks
     sets.parent.mkdir(parents=True, exist_ok=True)
     sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
     readings = readings_path(teacher, round_)
-    done = {r["ask"] for r in read_jsonl(readings)} if readings.exists() else set()
+    done = {r["ask"] for path in (PRIVATE / "readings").glob(f"{teacher}*.jsonl") for r in read_jsonl(path)}
     todo = [a for k, a in enumerate(read_jsonl(asks)) if a["id"] not in done and k % shard[1] == shard[0]]
     labelled = 0
     for start in range(0, len(todo), batch):

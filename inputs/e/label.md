@@ -8,7 +8,7 @@ Label each request a person typed to an AI coding agent working in their reposit
 Set route_ambiguous to true only when two routes are both defensible.
 
 ## task: every act the request asks for (one or more)
-- question: asks something to be answered. A request phrased as a question is a question, also when it asks for a failure's cause (then question and diagnose).
+- question: asks something to be answered. A request phrased as a question is a question, also when it asks for a failure's cause (then question and diagnose) and when it is a polite request ("Can you add X?" is question and implement).
 - research: asks to look things up, compare or gather context first.
 - clarify: decides, corrects, constrains or answers about something already on the table.
 - plan: asks for a plan, design or brainstorm.
@@ -30,7 +30,7 @@ A rule applies when its directive would change how this work is done: an agent t
 {rules}
 
 ## A chosen line
-A request may start with "Chosen route: <route>. ", "Chosen plan: <slug>: <title>: <paragraph>. ", or both, then the person's words. The route is the chosen one, and task, effects and rules are what the words ask for done that way: "Chosen route: plan." on "add rate limiting to login" is a plan task with read and write effects (a written plan), and its rules are a plan's.
+A request may start with "Chosen route: <route>. ", "Chosen plan: <slug>: <title>: <paragraph>. ", or both, then the person's words. The route is the chosen one, and task, effects and rules are what the words ask for done that way: "Chosen route: plan." on "add rate limiting to login" is a plan task with read and write effects (a written plan), and its rules are a plan's. Under "Chosen route: review." the words' work is reviewed, not done: task review (and question when phrased as one), effects read; a read-only check the words name ("check the config with the aws cli") is done as part of the review (operate, execute), an act that changes something is not.
 
 ## Requests
 {asks}
