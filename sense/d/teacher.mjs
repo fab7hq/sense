@@ -160,7 +160,8 @@ export function labelFrameDeterministic(frame, idx = 0) {
   const text = lines.join('\n');
   const filled = lines.filter(line => line.trim() !== '');
   const bottomTail = filled.slice(-6).join('\n');
-  const running = TURN_RUNNING.test(bottomTail) || filled.slice(-10).some(line => SPINNER_LINE.test(line));
+  const spinning = filled.slice(-10).some(line => SPINNER_LINE.test(line));
+  const running = TURN_RUNNING.test(bottomTail) || spinning;
   // Claude Code hangs its tips under a `⎿`, which otherwise reads as tool output.
   const withoutTips = lines.filter(line => !/⎿\s+Tip:/.test(line)).join('\n');
   const hookState = frame.hook?.hook_state ?? null;
@@ -195,7 +196,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
     ) {
       className = 'working_post_hook';
       ambiguous = true;
-    } else if (filled.slice(-10).some(line => BACKGROUND_AGENT.test(line))) {
+    } else if (!spinning && filled.slice(-10).some(line => BACKGROUND_AGENT.test(line))) {
       className = 'working_post_hook';
       ambiguous = true;
     } else if (running) {

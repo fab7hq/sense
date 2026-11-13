@@ -388,6 +388,9 @@ test("after its turn's Stop, a sub-agent still running is post-hook work; mid-tu
     '  ● main', '  ◯ general-purpose  List files in workspace folder  (12s) · ↓ 6.7k tokens'])).class_name, 'working_post_hook', 'with its panel below');
   const agy = {...frame(stopped, ['  ● Agent(self: File lister) · Gemini 3.8 Flash  Working · 8s', rule, '>', rule, '? for shortcuts                       Gemini 3.8 Flash · low · 1 subagent(s)']), harness: 'antigravity'};
   assert.equal(labelFrameDeterministic(agy).class_name, 'working_post_hook');
+  const busy = {...frame(stopped, ['● Spawned 1 subagent (ctrl+o to expand)', '⣻  Delegating...', rule, '>', rule, '  ● Agent(self: File lister) · Gemini 3.8 Flash  Working · 8s', rule,
+    'esc to cancel                       Gemini 3.8 Flash · low · 1 subagent(s)']), harness: 'antigravity'};
+  assert.equal(labelFrameDeterministic(busy).class_name, 'working', 'its own spinner still runs');
   assert.equal(labelFrameDeterministic(frame({hook_state: 'working', last_hook: 'PreToolUse'}, ['✽ Embellishing... (56s)', rule, '❯', rule, '  ⏸ manual mode on · esc to interrupt · ↓ to manage', '  ● main', '  ◯ Explore  List files'])).class_name, 'working');
 });
 
