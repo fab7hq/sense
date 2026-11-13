@@ -123,7 +123,7 @@ const HOOK_RUNNING = /running (?:Pre|Post)\w* hook/i;
 const GOAL_CHECK_AFTER_TURN = /goal achievement skeptic/i;
 // A sub-agent the turn left running: the harness takes it up again when it finishes.
 // Antigravity shows it as its agent line with what it is doing; one that has messaged its parent is done.
-const BACKGROUND_AGENT = /Waiting for \d+ background agents? to finish|● Agent\([^)]*\).*·\s+(?:Working|Generating|Running|Thinking|Loading|Searching|Reading|Editing)\b/i;
+const BACKGROUND_AGENT = /Waiting for \d+ background agents? to finish|● Agent\([^)]*\).*\s(?:Working|Generating|Running|Thinking|Loading|Searching|Reading|Editing)\b/i;
 // A goal still pursued once its turn has ended: the harness starts the goal's next turn itself (Codex's footer).
 const GOAL_BETWEEN_TURNS = /Pursuing goal/i;
 // A goal the harness has marked done: nothing more runs for it.
