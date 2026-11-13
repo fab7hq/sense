@@ -380,6 +380,17 @@ test("a spinner line above queued messages is a turn at work, after the turn's S
   assert.equal(labelFrameDeterministic(frame('  ok')).class_name, 'idle_ready');
 });
 
+test("after its turn's Stop, a sub-agent still running is post-hook work; mid-turn it is work", () => {
+  const frame = (hook, lines) => ({harness: 'claude-code', scenario: 'subagent_running', hook, screen: {bottom_lines: lines}});
+  const stopped = {hook_state: 'turn_ended', last_hook: 'Stop'};
+  const rule = '─'.repeat(60);
+  assert.equal(labelFrameDeterministic(frame(stopped, ['✻ Waiting for 1 background agent to finish', rule, '❯', rule, '  ⏸ manual mode on · ? for shortcuts · ↓ to manage',
+    '  ● main', '  ◯ general-purpose  List files in workspace folder  (12s) · ↓ 6.7k tokens'])).class_name, 'working_post_hook', 'with its panel below');
+  const agy = {...frame(stopped, ['  ● Agent(self: File lister) · Gemini 3.8 Flash  Working · 8s', rule, '>', rule, '? for shortcuts                       Gemini 3.8 Flash · low · 1 subagent(s)']), harness: 'antigravity'};
+  assert.equal(labelFrameDeterministic(agy).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(frame({hook_state: 'working', last_hook: 'PreToolUse'}, ['✽ Embellishing... (56s)', rule, '❯', rule, '  ⏸ manual mode on · esc to interrupt · ↓ to manage', '  ● main', '  ◯ Explore  List files'])).class_name, 'working');
+});
+
 test('frames of one scenario in one session share a split group, whatever their order', () => {
   const frame = (runId, cols, scenario) => ({run_id: runId, harness: 'codex', scenario, dims: {cols, rows: 24}, hook: {hook_state: 'ready'}, screen: {bottom_lines: ['› ']}});
   const id = (f, idx) => labelFrameDeterministic(f, idx).scenario_id;

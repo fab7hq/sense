@@ -121,6 +121,8 @@ const HOOK_RUNNING = /running (?:Pre|Post)\w* hook/i;
 // A goal's own check, which runs only after a turn has ended claiming the goal done: Grok runs it as a sub-agent,
 // whose hooks say working while the pane's turn has stopped.
 const GOAL_CHECK_AFTER_TURN = /goal achievement skeptic/i;
+// A sub-agent the turn left running: the harness takes it up again when it finishes.
+const BACKGROUND_AGENT = /Waiting for \d+ background agents? to finish|\b\d+ subagent\(s\)/i;
 // A goal still pursued once its turn has ended: the harness starts the goal's next turn itself (Codex's footer).
 const GOAL_BETWEEN_TURNS = /Pursuing goal/i;
 // A goal the harness has marked done: nothing more runs for it.
@@ -191,6 +193,9 @@ export function labelFrameDeterministic(frame, idx = 0) {
         text
       )
     ) {
+      className = 'working_post_hook';
+      ambiguous = true;
+    } else if (filled.slice(-10).some(line => BACKGROUND_AGENT.test(line))) {
       className = 'working_post_hook';
       ambiguous = true;
     } else if (running) {
