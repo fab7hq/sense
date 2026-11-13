@@ -183,6 +183,48 @@ def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, ro
     return answer
 
 
+def examples_prompt(domain: str, rules: dict[str, dict[str, str]], n: int) -> str:
+    listed = "\n".join(f"- {rid}: {r['label']}. When: {r['when']} Rule: {r['text']}" for rid, r in sorted(rules.items()))
+    return (INPUTS / "write_examples.md").read_text(encoding="utf-8").format(domain=domain, rules=listed, n=n)
+
+
+def examples_schema(rule_ids: list[str], n: int) -> dict[str, Any]:
+    texts = {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}
+    item = {"type": "object", "additionalProperties": False, "required": ["rule", "applies", "near_misses"],
+            "properties": {"rule": {"type": "string", "enum": sorted(rule_ids)}, "applies": texts, "near_misses": texts}}
+    return {"type": "object", "additionalProperties": False, "required": ["rules"],
+            "properties": {"rules": {"type": "array", "minItems": len(rule_ids), "maxItems": len(rule_ids), "items": item}}}
+
+
+def examples_rows(teacher: str, answer: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each written request under its rule, as the writer meant it (applies or a near miss); a request written twice
+    for one rule is kept once."""
+    rows: dict[str, dict[str, Any]] = {}
+    for r in answer["rules"]:
+        for applies, texts in ((True, r["applies"]), (False, r["near_misses"])):
+            for t in (" ".join(t.split()) for t in texts):
+                if t:
+                    rid = "x_" + hashlib.sha256(f"{r['rule']}\n{t}".encode()).hexdigest()[:16]
+                    rows.setdefault(rid, {"id": rid, "rule": r["rule"], "text": t, "applies": applies,
+                                          "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()})
+    return list(rows.values())
+
+
+def write_examples(teacher: str, domain: str, n: int, chunk: int = 6) -> int:
+    """Example requests for every rule of `domain` this teacher has written none for, `chunk` rules per call."""
+    path = INPUTS / "rule_examples.jsonl"
+    done = {r["rule"] for r in read_jsonl(path) if r["written_by"].startswith(teacher + ":")} if path.exists() else set()
+    rules = {k: v for k, v in teacher_rules(domain=domain).items() if v["pack"] == domain and k not in done}
+    ids = sorted(rules)
+    written = 0
+    for start in range(0, len(ids), chunk):
+        part = {k: rules[k] for k in ids[start : start + chunk]}
+        rows = examples_rows(teacher, ask_teacher(teacher, examples_prompt(domain, part, n), examples_schema(list(part), n), "examples", 3))
+        append(path, rows)
+        written += len(rows)
+    return written
+
+
 def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) -> list[dict[str, Any]]:
     focus = json.loads((INPUTS / "focus.json").read_text(encoding="utf-8"))[focus_index]
     written = list(read_jsonl(INPUTS / "asks.jsonl")) if (INPUTS / "asks.jsonl").exists() else []
@@ -252,6 +294,10 @@ def main() -> None:
     pk.add_argument("--teacher", choices=TEACHERS, required=True)
     pk.add_argument("--domain", required=True)
     pk.add_argument("--n", type=int, default=12)
+    ex = sub.add_parser("examples")
+    ex.add_argument("--teacher", choices=TEACHERS, required=True)
+    ex.add_argument("--domain", required=True)
+    ex.add_argument("--n", type=int, default=6)
     w = sub.add_parser("write")
     w.add_argument("--teacher", choices=TEACHERS, required=True)
     w.add_argument("--domain", required=True)
@@ -270,6 +316,8 @@ def main() -> None:
     if args.cmd == "pack":
         row = write_pack(args.teacher, args.domain, args.n)
         print(json.dumps({"domain": row["domain"], "rules": len(row["rules"])}))
+    elif args.cmd == "examples":
+        print(json.dumps({"written": write_examples(args.teacher, args.domain, args.n)}))
     elif args.cmd == "write":
         print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n, args.round)), "calls": calls_made(args.teacher, args.round)}))
     elif args.cmd == "label":

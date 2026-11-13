@@ -70,3 +70,16 @@ def test_a_pack_answer_becomes_rules_with_ids_of_their_own():
         {"slug": "offline_first", "label": "Dup", "when": "y", "text": "z"}]})
     assert row["domain"] == "mobile-apps" and row["description"] == "Apps." and row["written_by"] == "codex:gpt-6.1-terra"
     assert [(r["id"], r["text"]) for r in row["rules"]] == [("taught.mobile-apps.offline_first", "Cache it.")]
+
+
+def test_rule_examples_ask_for_requests_where_each_rule_applies_and_near_misses_where_it_does_not():
+    from sense.e.teach import examples_prompt, examples_rows, examples_schema
+    p = examples_prompt("autonomous-trading", RULES, 4)
+    assert "practice.drawdown_stop: Drawdown Stop. When: The strategy trades real money. Rule: Stop at a set loss." in p and "4 requests" in p
+    s = examples_schema(list(RULES), 4)
+    item = s["properties"]["rules"]["items"]
+    assert s["properties"]["rules"]["minItems"] == 2 and item["properties"]["rule"]["enum"] == sorted(RULES)
+    assert item["properties"]["applies"]["minItems"] == 4 == item["properties"]["near_misses"]["minItems"]
+    rows = examples_rows("agy", {"rules": [{"rule": "practice.drawdown_stop", "applies": [" Add a stop ", "Add a stop"], "near_misses": ["Plot PnL"]}]})
+    assert [(r["rule"], r["text"], r["applies"]) for r in rows] == [("practice.drawdown_stop", "Add a stop", True), ("practice.drawdown_stop", "Plot PnL", False)]
+    assert rows[0]["id"].startswith("x_") and rows[0]["written_by"] == "agy:gemini-4-hydrogen-medium"
