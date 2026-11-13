@@ -8,7 +8,7 @@ Label each request a person typed to an AI coding agent working in their reposit
 Set route_ambiguous to true only when two routes are both defensible.
 
 ## task: every act the request asks for (one or more)
-- question: asks something to be answered.
+- question: asks something to be answered. A request phrased as a question is a question, also when it asks for a failure's cause (then question and diagnose).
 - research: asks to look things up, compare or gather context first.
 - clarify: decides, corrects, constrains or answers about something already on the table.
 - plan: asks for a plan, design or brainstorm.
@@ -25,7 +25,7 @@ Set route_ambiguous to true only when two routes are both defensible.
 - external_effect: only when the request asks the agent itself to act beyond the machine: push, publish, release, deploy, post, send, tag, open or merge a PR, upload, update a shared page. Not when it says not to, names a feature ("push notifications"), only asks about the act, or the act is local (commit, build, write release notes).
 
 ## rules: the practice rules that apply
-A rule applies when its directive would change how this work is done. A loosely related rule does not apply. Give the ids of every rule that applies, or none.
+A rule applies when its directive would change how this work is done: an agent that ignored it would likely do this request's work worse. A rule that could matter in general, or only in a later step this request does not ask for, does not apply. Give the ids of every rule that applies, or none.
 
 {rules}
 

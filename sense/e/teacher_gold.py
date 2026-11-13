@@ -1,0 +1,134 @@
+"""sense-e's gold set from the teachers' readings (the owner, 2026-11-13): models differ, so where every reading
+agrees the label stands, and the harness judges each item they split on, picking what fits the labelling
+convention (`inputs/e/label.md`). Judgements are an append-only log with reasons.
+
+    python -m sense.e.teacher_gold packets <out.jsonl>     the Asks with their split items, for the judge
+    python -m sense.e.teacher_gold build                   gold Asks and rule rows, split, into the labels folder
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from sense.core import splits
+from sense.core.jsonl import read_jsonl
+from sense.e.asks import derive_result
+from sense.e.teach import INPUTS, PRIVATE, TEACHERS, readings_path, teacher_rules
+
+JUDGED = PRIVATE / "judged.jsonl"
+LABELS = Path.home() / ".fab7" / "sense-private" / "labels"
+SPLITS = Path.home() / ".fab7" / "sense-private" / "splits" / "e" / "teacher_asks.jsonl"
+ROUNDS = (1, 2)
+TEST_SHARE, CALIBRATION_SHARE = 0.25, 0.15
+
+
+def packet(readings: list[dict[str, Any]], rule_ids: list[str]) -> dict[str, Any]:
+    """What every reading agrees on, and each item they split on with what each said (rules: how many ticked it)."""
+    agreed: dict[str, Any] = {"rules": {}}
+    split: dict[str, Any] = {}
+    for field in ("route", "task", "effects"):
+        values = [r[field] if field == "route" else sorted(r[field]) for r in readings]
+        if all(v == values[0] for v in values):
+            agreed[field] = values[0]
+        else:
+            split[field] = values
+    for rule in rule_ids:
+        ticks = sum(rule in r["rules"] for r in readings)
+        if ticks in (0, len(readings)):
+            agreed["rules"][rule] = ticks > 0
+        else:
+            split.setdefault("rules", {})[rule] = ticks
+    return {"agreed": agreed, "split": split}
+
+
+def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[str, Any], rule_ids: list[str],
+              split: str) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    """The Ask's gold row and its rule rows, or None while an item it split on is not judged yet."""
+    p = packet(readings, rule_ids)
+    labels = dict(p["agreed"])
+    for field in ("route", "task", "effects"):
+        if field in p["split"]:
+            if field not in judged:
+                return None
+            labels[field] = judged[field]
+    rules = dict(labels.pop("rules"))
+    for rule in p["split"].get("rules", {}):
+        if f"rule:{rule}" not in judged:
+            return None
+        rules[rule] = bool(judged[f"rule:{rule}"])
+    ambiguous = judged.get("route_ambiguous", sum(r["route_ambiguous"] for r in readings) * 2 > len(readings))
+    row = {"kind": "ask", "id": ask["id"], "text": ask["text"], "task": sorted(labels["task"]),
+           "result": derive_result(labels["route"], set(labels["task"]), set(labels["effects"])), "effects": sorted(labels["effects"]),
+           "route": labels["route"], "route_ambiguous": bool(ambiguous), "source": "teachers", "split": split}
+    return row, [{"kind": "rule", "id": f"r_{ask['id']}_{rule}", "ask": ask["id"], "rule": rule, "relevant": rules[rule],
+                  "source": "teachers", "split": split} for rule in rule_ids]
+
+
+def all_readings() -> dict[str, list[dict[str, Any]]]:
+    by_ask: dict[str, list[dict[str, Any]]] = {}
+    for teacher in TEACHERS:
+        for n in ROUNDS:
+            if readings_path(teacher, n).exists():
+                for r in read_jsonl(readings_path(teacher, n)):
+                    by_ask.setdefault(r["ask"], []).append(r)
+    return by_ask
+
+
+def judged_items() -> dict[str, dict[str, Any]]:
+    """Each Ask's latest judgement per item."""
+    out: dict[str, dict[str, Any]] = {}
+    for d in read_jsonl(JUDGED) if JUDGED.exists() else []:
+        out.setdefault(d["ask"], {})[d["item"]] = d["value"]
+    return out
+
+
+def write_packets(out: Path) -> int:
+    rules = teacher_rules()
+    asks = {a["id"]: a for a in read_jsonl(INPUTS / "asks.jsonl")}
+    rows = []
+    for ask_id, readings in sorted(all_readings().items()):
+        p = packet(readings, sorted(rules))
+        if p["split"]:
+            if "rules" in p["split"]:
+                p["split"]["rules"] = {r: {"ticked_by": n, "of": len(readings), "label": rules[r]["label"], "when": rules[r]["when"],
+                                           "rule": rules[r]["text"]} for r, n in p["split"]["rules"].items()}
+            rows.append({"ask": ask_id, "text": asks[ask_id]["text"], "agreed": p["agreed"] | {"rules": sorted(k for k, v in p["agreed"]["rules"].items() if v)},
+                         "split": p["split"]})
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return len(rows)
+
+
+def build() -> dict[str, int]:
+    rule_ids = sorted(teacher_rules())
+    asks = {a["id"]: a for a in read_jsonl(INPUTS / "asks.jsonl")}
+    readings, judged = all_readings(), judged_items()
+    ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, "train") is not None}
+    n = len(ready)
+    assigned = splits.keep_or_assign(SPLITS, {a: 1 for a in ready}, lambda test, _: len(test) < TEST_SHARE * n, CALIBRATION_SHARE,
+                                     "teacher Asks: test first to its share, then calibration, then train")
+    ask_rows, rule_rows = [], []
+    for a, rs in sorted(ready.items()):
+        row, rules = gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, assigned[a])
+        ask_rows.append(row)
+        rule_rows += rules
+    for name, rows in (("teacher_ask.jsonl", ask_rows), ("teacher_rule.jsonl", rule_rows)):
+        (LABELS / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        (LABELS / name).chmod(0o600)
+    return {"asks": len(ask_rows), "rules": len(rule_rows), "waiting_for_the_judge": len(readings) - len(ready),
+            **{s: sum(r["split"] == s for r in ask_rows) for s in ("train", "calibration", "test")}}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("packets").add_argument("out", type=Path)
+    sub.add_parser("build")
+    args = parser.parse_args()
+    print(json.dumps({"packets": write_packets(args.out)} if args.cmd == "packets" else build()))
+
+
+if __name__ == "__main__":
+    main()
+

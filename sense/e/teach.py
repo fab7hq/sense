@@ -30,7 +30,8 @@ from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES
 INPUTS = Path(__file__).resolve().parents[2] / "inputs" / "e"
 PRIVATE = Path.home() / ".fab7" / "sense-private" / "e-teach"
 TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
-CALL_CAP = 30
+# Calls each teacher may make per round, as the owner capped them: the pilot, then its relabel with sharper instructions.
+CALL_CAPS = {1: 30, 2: 20}
 TIMEOUT_S = 900
 
 
@@ -89,9 +90,13 @@ def agreement(a: dict[str, Any], b: dict[str, Any], rule_ids: list[str]) -> dict
             "rules": {r: (r in a["rules"]) == (r in b["rules"]) for r in rule_ids}}
 
 
-def calls_made(teacher: str) -> int:
+def calls_made(teacher: str, round_: int = 1) -> int:
     log = PRIVATE / "calls.jsonl"
-    return sum(1 for c in read_jsonl(log) if c["teacher"] == teacher) if log.exists() else 0
+    return sum(1 for c in read_jsonl(log) if c["teacher"] == teacher and c.get("round", 1) == round_) if log.exists() else 0
+
+
+def readings_path(teacher: str, round_: int = 1) -> Path:
+    return PRIVATE / "readings" / (f"{teacher}.jsonl" if round_ == 1 else f"{teacher}.r{round_}.jsonl")
 
 
 def append(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -105,10 +110,10 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str) -> dict[str, Any]:
+def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, round_: int = 1) -> dict[str, Any]:
     """One call through the teacher's harness, in an empty folder with nothing to read, its answer held to `schema`."""
-    if calls_made(teacher) >= CALL_CAP:
-        raise SystemExit(f"{teacher} has made its {CALL_CAP} calls: the owner's cap")
+    if calls_made(teacher, round_) >= CALL_CAPS[round_]:
+        raise SystemExit(f"{teacher} has made its {CALL_CAPS[round_]} calls of round {round_}: the owner's cap")
     start = time.time()
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
@@ -125,7 +130,7 @@ def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str) ->
             run = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=TIMEOUT_S)
             out = json.loads(run.stdout) if run.returncode == 0 and run.stdout.strip() else {}
             answer, usage = out.get("structured_output"), out.get("usage")
-    append(PRIVATE / "calls.jsonl", [{"teacher": teacher, "model": TEACHERS[teacher], "kind": kind, "at": now(),
+    append(PRIVATE / "calls.jsonl", [{"teacher": teacher, "model": TEACHERS[teacher], "kind": kind, "round": round_, "at": now(),
                                       "ok": answer is not None, "seconds": round(time.time() - start), "usage": usage}])
     if answer is None:
         raise SystemExit(f"{teacher} failed ({run.returncode}): {(run.stderr or '')[-400:]}")
@@ -143,20 +148,20 @@ def write(teacher: str, domain: str, focus_index: int, n: int) -> list[dict[str,
     return rows
 
 
-def label(teacher: str, batch: int) -> int:
+def label(teacher: str, batch: int, round_: int = 1) -> int:
     """Labels the written Asks this teacher has not labelled yet, `batch` per call, until none is left or the cap."""
     rules = teacher_rules()
     digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
     sets = PRIVATE / "rule-sets" / f"{digest}.json"
     sets.parent.mkdir(parents=True, exist_ok=True)
     sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
-    readings = PRIVATE / "readings" / f"{teacher}.jsonl"
+    readings = readings_path(teacher, round_)
     done = {r["ask"] for r in read_jsonl(readings)} if readings.exists() else set()
     todo = [a for a in read_jsonl(INPUTS / "asks.jsonl") if a["id"] not in done]
     labelled = 0
     for start in range(0, len(todo), batch):
         part = todo[start : start + batch]
-        answer = ask_teacher(teacher, label_prompt([a["text"] for a in part], rules), label_schema(len(part), rules), "label")
+        answer = ask_teacher(teacher, label_prompt([a["text"] for a in part], rules), label_schema(len(part), rules), "label", round_)
         by_item = {x["item"]: x for x in answer["labels"]}
         append(readings, [{"ask": a["id"], "teacher": f"{teacher}:{TEACHERS[teacher]}", "rule_set": digest, "at": now(),
                            **{k: by_item[i][k] for k in ("route", "route_ambiguous", "task", "effects", "rules")}}
@@ -165,9 +170,8 @@ def label(teacher: str, batch: int) -> int:
     return labelled
 
 
-def agreement_report() -> dict[str, Any]:
-    read = {t: {r["ask"]: r for r in read_jsonl(PRIVATE / "readings" / f"{t}.jsonl")}
-            for t in TEACHERS if (PRIVATE / "readings" / f"{t}.jsonl").exists()}
+def agreement_report(round_: int = 1) -> dict[str, Any]:
+    read = {t: {r["ask"]: r for r in read_jsonl(readings_path(t, round_))} for t in TEACHERS if readings_path(t, round_).exists()}
     if len(read) < 2:
         return {"teachers": list(read)}
     rule_ids = sorted(teacher_rules())
@@ -193,14 +197,16 @@ def main() -> None:
     lb = sub.add_parser("label")
     lb.add_argument("--teacher", choices=TEACHERS, required=True)
     lb.add_argument("--batch", type=int, default=10)
-    sub.add_parser("agreement")
+    lb.add_argument("--round", type=int, default=1, choices=sorted(CALL_CAPS))
+    ag = sub.add_parser("agreement")
+    ag.add_argument("--round", type=int, default=1, choices=sorted(CALL_CAPS))
     args = parser.parse_args()
     if args.cmd == "write":
         print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n)), "calls": calls_made(args.teacher)}))
     elif args.cmd == "label":
-        print(json.dumps({"labelled": label(args.teacher, args.batch), "calls": calls_made(args.teacher)}))
+        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round), "calls": calls_made(args.teacher, args.round)}))
     else:
-        print(json.dumps(agreement_report(), indent=1))
+        print(json.dumps(agreement_report(args.round), indent=1))
 
 
 if __name__ == "__main__":
