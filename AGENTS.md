@@ -15,6 +15,8 @@ before the run, never during it. What each label means is in
      skip what it made (the owner, 2026-11-12). A screen such as a
      question dialog or a goal past its first turn appears only when the model acts as asked.
    - It covers every scenario, including each harness's own interrupt key.
+  - The words each launch types are Sense's input, in `inputs/d/prompts.json`; HostLab reads them
+    there, so a retrain sends the same words. New prompts are added, never edited in place.
    - No cloud model makes data.
 2. **The rule labels each frame:** `sense/d/teacher.mjs`.
    - It labels from the hook and the screen's words.
