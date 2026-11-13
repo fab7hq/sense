@@ -20,6 +20,10 @@ before the run, never during it. What each label means is in
    - No cloud model makes data.
 2. **The rule labels each frame:** `sense/d/teacher.mjs`.
    - It labels from the hook and the screen's words.
+   - **A label is what the pane shows.** sense-d reads the pane, never the hooks: where the hooks say
+     more than the pane (a Codex turn waiting on its sub-agent behind an idle composer), the pane's
+     state is the label. Weft weighs the two, and the hook wins when both have an answer (the owner,
+     2026-11-13).
    - `scenario_exact` covers what no hook says, such as a screen after an interrupt.
 3. **Readers read each unique screen text, from the screen alone,** never the hook or the scenario
    (`python -m sense.d.screen_gold texts`).
