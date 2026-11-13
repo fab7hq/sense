@@ -29,7 +29,11 @@ from sense.e.texts import leaf_tokenizer, token_ids
 # The owner's plan rows, labelled by the harness, and the teachers' judged ones; rows a local model wrote are not read.
 PLAN_FILES = ("plan.jsonl", "teacher_plan.jsonl")
 NEGATIVES_PER_ASK = 15
-LEARNING_RATE = 3e-5
+# The encoder and the heads learn at their own rates: the heads read a unit-length embedding, and at the
+# encoder's rate their logits barely leave zero. Measured on all gold, 2026-11-13.
+LEARNING_RATE = 1e-4
+HEAD_LEARNING_RATE = 1e-3
+EPOCHS = 10
 
 
 def candidates_by_ask(labels: Path, rules: dict[str, dict[str, str]], split: str) -> dict[str, list[tuple[str, bool]]]:
@@ -88,6 +92,14 @@ def sampled(group: list[tuple[str, bool]], rng: random.Random) -> list[tuple[str
     return pos + rng.sample(neg, min(NEGATIVES_PER_ASK, len(neg)))
 
 
+def optimizer_for(model: AskEmbedder) -> torch.optim.Optimizer:
+    """AdamW with the encoder at `LEARNING_RATE` and the heads, scales and biases at `HEAD_LEARNING_RATE`."""
+    head = list(model.heads.parameters()) + [model.rule_scale, model.rule_bias, model.plan_scale, model.plan_bias]
+    ids = {id(p) for p in head}
+    return torch.optim.AdamW([{"params": [p for p in model.parameters() if id(p) not in ids], "lr": LEARNING_RATE},
+                              {"params": head, "lr": HEAD_LEARNING_RATE}], weight_decay=0.01)
+
+
 @torch.no_grad()
 def calibration_scores(model: AskEmbedder, tok: Any, labels: Path, rules: dict[str, dict[str, str]], device: torch.device) -> dict[str, float]:
     model.eval()
@@ -115,7 +127,7 @@ def calibration_scores(model: AskEmbedder, tok: Any, labels: Path, rules: dict[s
     return scores
 
 
-def train(labels: Path, rules: dict[str, dict[str, str]], save: Path, epochs: int = 3, batch_size: int = 16,
+def train(labels: Path, rules: dict[str, dict[str, str]], save: Path, epochs: int = EPOCHS, batch_size: int = 16,
           max_steps: int | None = None, seed: int = 0) -> dict[str, Any]:
     rng = random.Random(seed)
     torch.manual_seed(seed)
@@ -127,7 +139,7 @@ def train(labels: Path, rules: dict[str, dict[str, str]], save: Path, epochs: in
     plans = list(plans_by_ask(labels, "train").values())
     steps_per_epoch = math.ceil(len(asks) / batch_size)
     total = max_steps if max_steps is not None else epochs * steps_per_epoch
-    optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=0.01)
+    optimizer = optimizer_for(model)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: lr_factor(step, total))
     order: list[dict[str, Any]] = []
     for step in range(total):
@@ -162,7 +174,7 @@ def main() -> None:
     parser.add_argument("--save", type=Path, required=True)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--max-steps", type=int)
-    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--epochs", type=int, default=EPOCHS)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     result = train(args.labels, rule_documents(PRACTICES), args.save, epochs=args.epochs, max_steps=args.max_steps, seed=args.seed)
