@@ -1,0 +1,8 @@
+{
+  "mobile-apps": "iOS and Android apps: screens and navigation, offline data and sync, push notifications, permissions, app store releases, crash reports and device fragmentation.",
+  "web-frontend": "browser front ends: components and state, accessibility, styling and layout, bundle size and loading, forms, routing, browser support and front-end tests.",
+  "infrastructure-ops": "infrastructure and operations: cloud resources as code, containers and orchestration, CI/CD pipelines, deploys and rollbacks, monitoring, alerts, incidents and on-call.",
+  "security": "application security: authentication and sessions, secrets, input handling, dependencies and supply chain, access control, threat models, audits and vulnerability fixes.",
+  "game-development": "games: engines and game loops, assets and content pipelines, frame rate and memory budgets, gameplay tuning, save data, platforms and playtests.",
+  "technical-writing": "documentation: guides, API references, tutorials, READMEs, changelogs and release notes, docs sites, style and terminology, and keeping docs true to the code."
+}

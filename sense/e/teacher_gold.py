@@ -96,11 +96,11 @@ def judged_items() -> dict[str, dict[str, Any]]:
 
 def write_packets(source: str, out: Path) -> int:
     """The Asks with an item the readings split on that is not judged yet."""
-    rules = teacher_rules()
     asks = {a["id"]: a for a in read_jsonl(SOURCES[source]["asks"])}
     judged = judged_items()
     rows = []
     for ask_id, readings in sorted(all_readings(set(asks)).items()):
+        rules = teacher_rules(domain=asks[ask_id].get("domain"))
         if gold_rows(asks[ask_id], readings, judged.get(ask_id, {}), sorted(rules), "train") is not None:
             continue
         p = packet(readings, sorted(rules))
@@ -116,10 +116,10 @@ def write_packets(source: str, out: Path) -> int:
 
 def build(source: str) -> dict[str, int]:
     spec = SOURCES[source]
-    rule_ids = sorted(teacher_rules())
     asks = {a["id"]: a for a in read_jsonl(spec["asks"])}
+    rule_ids = {a: sorted(teacher_rules(domain=asks[a].get("domain"))) for a in asks}
     readings, judged = all_readings(set(asks)), judged_items()
-    ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, "train") is not None}
+    ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids[a], "train") is not None}
     if source == "written":
         n = len(ready)
         assigned = splits.keep_or_assign(SPLITS, {a: 1 for a in ready}, lambda test, _: len(test) < TEST_SHARE * n, CALIBRATION_SHARE,
@@ -128,7 +128,7 @@ def build(source: str) -> dict[str, int]:
         assigned = {a: asks[a]["split"] for a in ready}
     ask_rows, rule_rows = [], []
     for a, rs in sorted(ready.items()):
-        row, rules = gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, assigned[a], spec["source"])
+        row, rules = gold_rows(asks[a], rs, judged.get(a, {}), rule_ids[a], assigned[a], spec["source"])
         ask_rows.append(row)
         rule_rows += rules
     for name, rows in zip(spec["out"], (ask_rows, rule_rows)):

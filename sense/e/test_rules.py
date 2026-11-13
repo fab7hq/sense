@@ -39,3 +39,13 @@ def test_a_rule_document_is_its_label_and_when_with_its_pack(tmp_path):
                                       'label = "Simplest Model"\nwhen = "The work introduces a model."\ntext = "Ship small."\n')
     assert rule_documents(tmp_path) == {"practice.simplest_model": {"text": "Simplest Model: The work introduces a model.",
                                                                    "pack": "machine-learning"}}
+
+
+def test_a_taught_pack_gives_training_its_rules_under_its_own_domain(tmp_path):
+    import json
+    from sense.e.rules import taught_rule_documents
+    packs = tmp_path / "packs.jsonl"
+    packs.write_text(json.dumps({"domain": "mobile-apps", "rules": [
+        {"id": "taught.mobile-apps.offline_first", "label": "Offline First", "when": "The screen loads remote data.", "text": "Cache it."}]}) + "\n")
+    assert taught_rule_documents(packs) == {"taught.mobile-apps.offline_first": {"text": "Offline First: The screen loads remote data.", "pack": "mobile-apps"}}
+    assert taught_rule_documents(tmp_path / "none.jsonl") == {}

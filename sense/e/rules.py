@@ -19,6 +19,11 @@ PRACTICES = Path(os.environ["SENSE_PRACTICES"]) if os.environ.get("SENSE_PRACTIC
     ROOT.parent.parent / "fab7" / "products" / "ringframe" / "config" / "deltas" / "practices")
 
 
+# Rule packs the teachers wrote in other domains (Sense's input): training reads them so sense-e learns whether a rule
+# applies, not which of fab7's few rules do. No bundle ships them.
+TAUGHT_PACKS = ROOT.parent / "inputs" / "e" / "packs.jsonl"
+
+
 # The rules the labelling convention decides from an Ask's task and effects: an entry's rules are on when
 # the Ask has every task it names and, if it names effects, any one of them. The decision model is asked about the rest.
 CONVENTION_RULES = [
@@ -72,6 +77,14 @@ def rule_documents(practices_dir: Path) -> dict[str, dict[str, str]]:
         for entry in pack.get("entries", []):
             docs[entry["id"]] = {"text": rule_text(entry["label"], entry.get("when", entry["text"])), "pack": pack.get("domain", path.stem)}
     return docs
+
+
+def taught_rule_documents(packs: Path = TAUGHT_PACKS) -> dict[str, dict[str, str]]:
+    """Each taught rule's text as sense-e reads it, under its pack's domain."""
+    from sense.e.texts import rule_text
+    if not packs.exists():
+        return {}
+    return {r["id"]: {"text": rule_text(r["label"], r["when"]), "pack": p["domain"]} for p in read_jsonl(packs) for r in p["rules"]}
 
 
 RULE_FILES = ["rule.jsonl", "teacher_chosen_rule.jsonl", "teacher_rule.jsonl"]

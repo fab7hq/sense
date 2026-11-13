@@ -34,3 +34,39 @@ def test_agreement_is_per_field_and_per_rule():
     got = agreement(a, b, list(RULES))
     assert got["route"] and got["effects"] and not got["task"]
     assert got["rules"] == {"practice.drawdown_stop": True, "practice.simplest_model": False}
+
+
+def write_packs(tmp_path):
+    import json
+    packs = tmp_path / "packs.jsonl"
+    packs.write_text(json.dumps({"domain": "mobile-apps", "description": "Phone apps.", "rules": [
+        {"id": "taught.mobile-apps.offline_first", "label": "Offline First", "when": "The screen loads remote data.", "text": "Cache it."}]}) + "\n")
+    return packs
+
+
+def test_a_taught_pack_adds_its_rules_only_to_its_own_domains_asks(tmp_path):
+    from sense.e.teach import teacher_rules
+    packs = write_packs(tmp_path)
+    base = teacher_rules(taught=packs)
+    mobile = teacher_rules(domain="mobile-apps", taught=packs)
+    assert "taught.mobile-apps.offline_first" not in base
+    assert set(mobile) - set(base) == {"taught.mobile-apps.offline_first"}
+    assert mobile["taught.mobile-apps.offline_first"]["pack"] == "mobile-apps"
+
+
+def test_a_taught_packs_description_is_written_for_like_fab7s(tmp_path):
+    from sense.e.teach import packs
+    got = packs(taught=write_packs(tmp_path))
+    assert got["mobile-apps"] == "Phone apps." and "machine-learning" in got
+
+
+def test_a_pack_answer_becomes_rules_with_ids_of_their_own():
+    from sense.e.teach import pack_prompt, pack_row, pack_schema
+    p = pack_prompt("mobile-apps", "Phone and tablet apps.", 12)
+    assert "mobile-apps" in p and "Phone and tablet apps." in p and "12 rules" in p
+    assert pack_schema(12)["properties"]["rules"]["minItems"] == 12
+    row = pack_row("codex", "mobile-apps", {"description": " Apps. ", "rules": [
+        {"slug": "Offline First", "label": "Offline First", "when": "x", "text": " Cache\n it. "},
+        {"slug": "offline_first", "label": "Dup", "when": "y", "text": "z"}]})
+    assert row["domain"] == "mobile-apps" and row["description"] == "Apps." and row["written_by"] == "codex:gpt-6.1-terra"
+    assert [(r["id"], r["text"]) for r in row["rules"]] == [("taught.mobile-apps.offline_first", "Cache it.")]

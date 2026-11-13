@@ -23,7 +23,7 @@ from sense.core.encoder import lr_factor
 from sense.core.jsonl import read_jsonl
 from sense.e.asks import QUESTION_HEADS, ask_targets, heads_loss, training_rows
 from sense.e.model import AskEmbedder, load_base, save_model, similarity_logit, split_heads
-from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES, pair_loss, rule_documents, rule_rows
+from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES, pair_loss, rule_documents, rule_rows, taught_rule_documents
 from sense.e.texts import leaf_tokenizer, token_ids
 
 # The owner's plan rows, labelled by the harness, and the teachers' judged ones; rows a local model wrote are not read.
@@ -177,7 +177,7 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=EPOCHS)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
-    result = train(args.labels, rule_documents(PRACTICES), args.save, epochs=args.epochs, max_steps=args.max_steps, seed=args.seed)
+    result = train(args.labels, rule_documents(PRACTICES) | taught_rule_documents(), args.save, epochs=args.epochs, max_steps=args.max_steps, seed=args.seed)
     if args.out:
         args.out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(result))

@@ -6,6 +6,7 @@ What comes back stays private: each teacher's labels in `~/.fab7/sense-private/e
 `calls.jsonl`, which holds each teacher to its cap. The practices are fab7's packs, read in place; the rules the
 convention decides are not asked about.
 
+    python -m sense.e.teach pack --teacher codex --domain mobile-apps [--n 12]     a rule pack for a new domain
     python -m sense.e.teach write --teacher codex --domain machine-learning --focus 0 [--n 10]
     python -m sense.e.teach label --teacher agy [--batch 10]
     python -m sense.e.teach agreement
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 import time
@@ -25,7 +27,7 @@ from typing import Any
 
 from sense.core.jsonl import read_jsonl
 from sense.e.asks import ASK_HEADS
-from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES
+from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES, TAUGHT_PACKS
 
 INPUTS = Path(__file__).resolve().parents[2] / "inputs" / "e"
 PRIVATE = Path.home() / ".fab7" / "sense-private" / "e-teach"
@@ -42,8 +44,13 @@ def ask_id(text: str) -> str:
     return "w_" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def teacher_rules(practices: Path = PRACTICES) -> dict[str, dict[str, str]]:
-    """Every rule the teachers judge: fab7's packs without the rules the convention decides."""
+def taught_packs(taught: Path = TAUGHT_PACKS) -> list[dict[str, Any]]:
+    return list(read_jsonl(taught)) if taught.exists() else []
+
+
+def teacher_rules(practices: Path = PRACTICES, domain: str | None = None, taught: Path = TAUGHT_PACKS) -> dict[str, dict[str, str]]:
+    """Every rule the teachers judge for an Ask of `domain`: fab7's packs without the rules the convention decides,
+    and the taught pack of that domain."""
     rules = {}
     for path in sorted(practices.glob("*.toml")):
         pack = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -51,12 +58,46 @@ def teacher_rules(practices: Path = PRACTICES) -> dict[str, dict[str, str]]:
             if e["id"] not in CONVENTION_RULE_IDS:
                 rules[e["id"]] = {"label": e["label"], "when": e.get("when", ""), "text": " ".join(e["text"].split()),
                                   "pack": pack.get("domain", path.stem)}
+    for pack in taught_packs(taught):
+        if pack["domain"] == domain:
+            rules |= {r["id"]: {"label": r["label"], "when": r["when"], "text": r["text"], "pack": domain} for r in pack["rules"]}
     return rules
 
 
-def packs(practices: Path = PRACTICES) -> dict[str, str]:
-    return {d["domain"]: " ".join(d["description"].split()) for d in
+def packs(practices: Path = PRACTICES, taught: Path = TAUGHT_PACKS) -> dict[str, str]:
+    fab7 = {d["domain"]: " ".join(d["description"].split()) for d in
             (tomllib.loads(p.read_text(encoding="utf-8")) for p in sorted(practices.glob("*.toml")))}
+    return fab7 | {p["domain"]: p["description"] for p in taught_packs(taught)}
+
+
+def pack_prompt(domain: str, scope: str, n: int) -> str:
+    return (INPUTS / "write_pack.md").read_text(encoding="utf-8").format(domain=domain, scope=scope, n=n)
+
+
+def pack_schema(n: int) -> dict[str, Any]:
+    rule = {"type": "object", "additionalProperties": False, "required": ["slug", "label", "when", "text"],
+            "properties": {k: {"type": "string"} for k in ("slug", "label", "when", "text")}}
+    return {"type": "object", "additionalProperties": False, "required": ["description", "rules"],
+            "properties": {"description": {"type": "string"}, "rules": {"type": "array", "minItems": n, "maxItems": n, "items": rule}}}
+
+
+def pack_row(teacher: str, domain: str, answer: dict[str, Any]) -> dict[str, Any]:
+    """The teacher's pack, each rule's id `taught.<domain>.<slug>`; a slug written twice keeps its first rule."""
+    rules: dict[str, dict[str, str]] = {}
+    for r in answer["rules"]:
+        rid = f"taught.{domain}." + "_".join(re.findall(r"[a-z0-9]+", r["slug"].lower()))
+        rules.setdefault(rid, {"id": rid, **{k: " ".join(r[k].split()) for k in ("label", "when", "text")}})
+    return {"domain": domain, "description": " ".join(answer["description"].split()), "rules": list(rules.values()),
+            "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()}
+
+
+def write_pack(teacher: str, domain: str, n: int) -> dict[str, Any]:
+    if any(p["domain"] == domain for p in taught_packs()) or domain in packs():
+        raise SystemExit(f"{domain} has a pack already")
+    scope = json.loads((INPUTS / "pack_domains.json").read_text(encoding="utf-8"))[domain]
+    row = pack_row(teacher, domain, ask_teacher(teacher, pack_prompt(domain, scope, n), pack_schema(n), "pack", 3))
+    append(TAUGHT_PACKS, [row])
+    return row
 
 
 def write_prompt(domain: str, description: str, n: int, focus: str, avoid: list[str] = ()) -> str:
@@ -159,14 +200,23 @@ def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks
     """Labels the Asks in `asks` (the written ones, or the owner's in the private store) this teacher has not labelled
     in any round, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every n-th Ask from the
     i-th, so n processes can label one file side by side."""
-    rules = teacher_rules()
+    readings = readings_path(teacher, round_)
+    done = {r["ask"] for path in (PRIVATE / "readings").glob(f"{teacher}*.jsonl") for r in read_jsonl(path)}
+    todo = [a for k, a in enumerate(read_jsonl(asks)) if a["id"] not in done and k % shard[1] == shard[0]]
+    by_domain: dict[str | None, list[dict[str, Any]]] = {}
+    for a in todo:
+        by_domain.setdefault(a.get("domain"), []).append(a)
+    labelled = 0
+    for domain, todo in by_domain.items():
+        labelled += label_part(teacher, batch, round_, readings, teacher_rules(domain=domain), todo)
+    return labelled
+
+
+def label_part(teacher: str, batch: int, round_: int, readings: Path, rules: dict[str, dict[str, str]], todo: list[dict[str, Any]]) -> int:
     digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
     sets = PRIVATE / "rule-sets" / f"{digest}.json"
     sets.parent.mkdir(parents=True, exist_ok=True)
     sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
-    readings = readings_path(teacher, round_)
-    done = {r["ask"] for path in (PRIVATE / "readings").glob(f"{teacher}*.jsonl") for r in read_jsonl(path)}
-    todo = [a for k, a in enumerate(read_jsonl(asks)) if a["id"] not in done and k % shard[1] == shard[0]]
     labelled = 0
     for start in range(0, len(todo), batch):
         part = todo[start : start + batch]
@@ -198,6 +248,10 @@ def agreement_report(round_: int = 1) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
+    pk = sub.add_parser("pack")
+    pk.add_argument("--teacher", choices=TEACHERS, required=True)
+    pk.add_argument("--domain", required=True)
+    pk.add_argument("--n", type=int, default=12)
     w = sub.add_parser("write")
     w.add_argument("--teacher", choices=TEACHERS, required=True)
     w.add_argument("--domain", required=True)
@@ -213,7 +267,10 @@ def main() -> None:
     ag = sub.add_parser("agreement")
     ag.add_argument("--round", type=int, default=1)
     args = parser.parse_args()
-    if args.cmd == "write":
+    if args.cmd == "pack":
+        row = write_pack(args.teacher, args.domain, args.n)
+        print(json.dumps({"domain": row["domain"], "rules": len(row["rules"])}))
+    elif args.cmd == "write":
         print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n, args.round)), "calls": calls_made(args.teacher, args.round)}))
     elif args.cmd == "label":
         print(json.dumps({"labelled": label(args.teacher, args.batch, args.round, args.asks, tuple(map(int, args.shard.split("/")))), "calls": calls_made(args.teacher, args.round)}))
