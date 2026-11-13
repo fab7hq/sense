@@ -12,3 +12,5 @@ DIST = ROOT / "dist"
 DECISION_DATASET = DATASET
 DECISION_BASE = CHECKPOINTS / "decision_base"
 ASK_TOKENIZER = CHECKPOINTS / "ask_tokenizer.json"
+# sense-e's base: MongoDB/mdbr-leaf-ir as sentence-transformers saves it (its Dense layer in 2_Dense/).
+LEAF_BASE = CHECKPOINTS / "leaf_base"

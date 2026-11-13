@@ -63,6 +63,17 @@ def load_rules(practices_dir: Path) -> dict[str, str]:
     return rules
 
 
+def rule_documents(practices_dir: Path) -> dict[str, dict[str, str]]:
+    """Each rule's text as sense-e reads it, `<label>: <when>`, and its pack."""
+    from sense.e.texts import rule_text
+    docs = {}
+    for path in sorted(practices_dir.glob("*.toml")):
+        pack = tomllib.loads(path.read_text(encoding="utf-8"))
+        for entry in pack.get("entries", []):
+            docs[entry["id"]] = {"text": rule_text(entry["label"], entry.get("when", entry["text"])), "pack": pack.get("domain", path.stem)}
+    return docs
+
+
 def rule_rows(labels: Path) -> list[dict[str, Any]]:
     """The gold rule rows, plus those of the train-only paraphrases and generated intents."""
     files = ["paraphrase_rule.jsonl", "generated_rule.jsonl"]

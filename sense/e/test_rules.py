@@ -31,3 +31,11 @@ def test_the_convention_decides_seven_rules_from_task_and_effects():
 def test_convention_rules_score_one_or_zero_and_the_rest_keep_their_questions_probability():
     scores = proposal_scores(["practice.kiss", "practice.dry", "practice.gall"], np.array([0.1, 0.6, 0.9]), {"practice.kiss"})
     assert scores.tolist() == [1.0, 0.6, 0.0]
+
+
+def test_a_rule_document_is_its_label_and_when_with_its_pack(tmp_path):
+    from sense.e.rules import rule_documents
+    (tmp_path / "ml.toml").write_text('domain = "machine-learning"\n[[entries]]\nid = "practice.simplest_model"\n'
+                                      'label = "Simplest Model"\nwhen = "The work introduces a model."\ntext = "Ship small."\n')
+    assert rule_documents(tmp_path) == {"practice.simplest_model": {"text": "Simplest Model: The work introduces a model.",
+                                                                   "pack": "machine-learning"}}

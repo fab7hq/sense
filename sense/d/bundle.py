@@ -8,23 +8,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import onnxruntime as ort
 
 from sense.core.encoder import ask_tokenizer, question_row_ids
+from sense.core.onnx_int8 import session
 
 OUTPUTS = ["logit"]
 # Rows per pass: a call's rows are independent, so a long one runs in passes of this many.
 ROWS_PER_PASS = 64
-
-
-def session(path: Path) -> ort.InferenceSession:
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 4
-    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    # Otherwise ONNX Runtime fuses each weight's DequantizeLinear into a matmul that quantizes the
-    # activations by batch, and a row's answer would move with its batch mates again.
-    opts.add_session_config_entry("session.disable_quant_qdq", "1")
-    return ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
 
 
 def sigmoid(x: np.ndarray | float) -> np.ndarray:

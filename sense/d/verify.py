@@ -11,7 +11,8 @@ from typing import Any
 import numpy as np
 
 from sense.d.bundle import DecisionBundle, choice_answer, turn_end_answer
-from sense.d.export import NORMALIZER, SCHEMA, sha256_file
+from sense.core.onnx_int8 import sha256_file
+from sense.d.export import NORMALIZER, SCHEMA
 from sense.core.normalize import DECISION_TEXT_REPLACEMENTS, decision_entry_text, decision_reply_text, decision_screen_text
 
 TOLERANCE = 1e-4
