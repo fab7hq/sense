@@ -2,8 +2,8 @@
 agrees the label stands, and the harness judges each item they split on, picking what fits the labelling
 convention (`inputs/e/label.md`). Judgements are an append-only log with reasons.
 
-    python -m sense.e.teacher_gold packets written|chosen <out.jsonl>   the Asks with split items not judged yet
-    python -m sense.e.teacher_gold build written|chosen                 gold Asks and rule rows, split, into the labels folder
+    python -m sense.e.teacher_gold packets written|cases|chosen <out.jsonl>  the Asks with split items not judged yet
+    python -m sense.e.teacher_gold build written|cases|chosen           gold Asks and rule rows, split, into the labels folder
 """
 from __future__ import annotations
 
@@ -15,16 +15,16 @@ from typing import Any
 from sense.core import splits
 from sense.core.jsonl import read_jsonl
 from sense.e.asks import derive_result
-from sense.e.teach import INPUTS, PRIVATE, TEACHERS, readings_path, teacher_rules
+from sense.e.teach import CASES, INPUTS, PRIVATE, TEACHERS, rule_set_digest, teacher_rules
 
 JUDGED = PRIVATE / "judged.jsonl"
 LABELS = Path.home() / ".fab7" / "sense-private" / "labels"
 SPLITS = Path.home() / ".fab7" / "sense-private" / "splits" / "e" / "teacher_asks.jsonl"
-ROUNDS = (1, 2, 3)
 # Each source of Asks: where its words are, where its gold goes, and its rows' `source`. A written Ask gets its split
 # here; the owner's chosen-route Asks keep the split they already have.
 SOURCES = {
     "written": {"asks": INPUTS / "asks.jsonl", "out": ("teacher_ask.jsonl", "teacher_rule.jsonl"), "source": "teachers"},
+    "cases": {"asks": CASES, "out": ("case_ask.jsonl", "case_rule.jsonl"), "source": "teachers"},
     "chosen": {"asks": LABELS / "chosen_ask.jsonl", "out": ("teacher_chosen_ask.jsonl", "teacher_chosen_rule.jsonl"), "source": "owner"},
 }
 TEST_SHARE, CALIBRATION_SHARE = 0.25, 0.15
@@ -74,16 +74,28 @@ def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[
                   "source": source, "labelled_by": "teachers", "split": split} for rule in rule_ids]
 
 
-def all_readings(ask_ids: set[str] | None = None) -> dict[str, list[dict[str, Any]]]:
-    """Each Ask's readings, for the Asks every teacher has read."""
-    by_ask: dict[str, list[dict[str, Any]]] = {}
+def all_readings(ask_ids: set[str], digests: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
+    """Each Ask's readings against its current rules (`digests`: the Ask's rule set), one per teacher (its latest), for
+    the Asks every teacher has read so."""
+    by_ask: dict[str, dict[str, dict[str, Any]]] = {}
     for teacher in TEACHERS:
-        for n in ROUNDS:
-            if readings_path(teacher, n).exists():
-                for r in read_jsonl(readings_path(teacher, n)):
-                    if ask_ids is None or r["ask"] in ask_ids:
-                        by_ask.setdefault(r["ask"], []).append(r)
-    return {a: rs for a, rs in by_ask.items() if {r["teacher"].split(":")[0] for r in rs} == set(TEACHERS)}
+        for path in sorted((PRIVATE / "readings").glob(f"{teacher}*.jsonl")):
+            for r in read_jsonl(path):
+                if r["ask"] in ask_ids and r.get("rule_set") == digests[r["ask"]]:
+                    by_ask.setdefault(r["ask"], {})[teacher] = r
+    return {a: list(rs.values()) for a, rs in by_ask.items() if set(rs) == set(TEACHERS)}
+
+
+def case_splits(cases: list[dict[str, Any]]) -> dict[str, str]:
+    """A written case's split follows the call that wrote it, in the order each rule's calls were made: of every six
+    calls, the first is test, the second calibration, the rest train. Each rule has its share, and requests one call
+    wrote alike never straddle two splits."""
+    calls: dict[str, list[str]] = {}
+    for c in cases:
+        if c["call"] not in calls.setdefault(c["rule"], []):
+            calls[c["rule"]].append(c["call"])
+    split_of = {call: ("test", "calibration", "train", "train", "train", "train")[i % 6] for cs in calls.values() for i, call in enumerate(cs)}
+    return {c["id"]: split_of[c["call"]] for c in cases}
 
 
 def judged_items() -> dict[str, dict[str, Any]]:
@@ -98,9 +110,11 @@ def write_packets(source: str, out: Path) -> int:
     """The Asks with an item the readings split on that is not judged yet."""
     asks = {a["id"]: a for a in read_jsonl(SOURCES[source]["asks"])}
     judged = judged_items()
+    rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
+    digests = {a: rule_set_digest(rules_of[x.get("domain")]) for a, x in asks.items()}
     rows = []
-    for ask_id, readings in sorted(all_readings(set(asks)).items()):
-        rules = teacher_rules(domain=asks[ask_id].get("domain"))
+    for ask_id, readings in sorted(all_readings(set(asks), digests).items()):
+        rules = rules_of[asks[ask_id].get("domain")]
         if gold_rows(asks[ask_id], readings, judged.get(ask_id, {}), sorted(rules), "train") is not None:
             continue
         p = packet(readings, sorted(rules))
@@ -117,13 +131,17 @@ def write_packets(source: str, out: Path) -> int:
 def build(source: str) -> dict[str, int]:
     spec = SOURCES[source]
     asks = {a["id"]: a for a in read_jsonl(spec["asks"])}
-    rule_ids = {a: sorted(teacher_rules(domain=asks[a].get("domain"))) for a in asks}
-    readings, judged = all_readings(set(asks)), judged_items()
+    rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
+    rule_ids = {a: sorted(rules_of[x.get("domain")]) for a, x in asks.items()}
+    digests = {a: rule_set_digest(rules_of[x.get("domain")]) for a, x in asks.items()}
+    readings, judged = all_readings(set(asks), digests), judged_items()
     ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids[a], "train") is not None}
     if source == "written":
         n = len(ready)
         assigned = splits.keep_or_assign(SPLITS, {a: 1 for a in ready}, lambda test, _: len(test) < TEST_SHARE * n, CALIBRATION_SHARE,
                                          "teacher Asks: test first to its share, then calibration, then train")
+    elif source == "cases":
+        assigned = case_splits(list(asks.values()))
     else:
         assigned = {a: asks[a]["split"] for a in ready}
     ask_rows, rule_rows = [], []

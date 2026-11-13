@@ -145,10 +145,14 @@ def readings_path(teacher: str, round_: int = 1) -> Path:
 
 
 def append(path: Path, rows: list[dict[str, Any]]) -> None:
+    """One write per call, so processes appending to one file side by side never interleave their lines."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+
+
+def rule_set_digest(rules: dict[str, dict[str, str]]) -> str:
+    return hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def now() -> str:
@@ -225,6 +229,56 @@ def write_examples(teacher: str, domain: str, n: int, chunk: int = 6) -> int:
     return written
 
 
+CASES = INPUTS / "cases.jsonl"
+CASE_ROUND = 4
+
+
+def cases_prompt(domain: str, rule_id: str, rules: dict[str, dict[str, str]], n: int, avoid: list[str] = ()) -> str:
+    r = rules[rule_id]
+    siblings = "\n".join(f"- {k}: {v['label']}. When: {v['when']}" for k, v in sorted(rules.items()) if k != rule_id and v["pack"] == domain)
+    world = json.loads((INPUTS / "worlds.json").read_text(encoding="utf-8"))[domain]
+    return (INPUTS / "write_cases.md").read_text(encoding="utf-8").format(
+        domain=domain, world=world, rule_id=rule_id, label=r["label"], when=r["when"], text=r["text"], siblings=siblings or "- (none)",
+        n=n, avoid="\n".join(f"- {a}" for a in avoid) or "- (none yet)")
+
+
+def cases_schema(n: int) -> dict[str, Any]:
+    texts = {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}
+    return {"type": "object", "additionalProperties": False, "required": ["applies", "near_misses"],
+            "properties": {"applies": texts, "near_misses": texts}}
+
+
+def cases_rows(teacher: str, domain: str, rule: str, call: str, answer: dict[str, Any]) -> list[dict[str, Any]]:
+    """One call's requests for `rule`, each with what its writer meant: a use case of the rule, or a near miss."""
+    rows: dict[str, dict[str, Any]] = {}
+    for intent, texts in (("applies", answer["applies"]), ("near_miss", answer["near_misses"])):
+        for t in (" ".join(t.split()) for t in texts):
+            if t:
+                rows.setdefault(ask_id(t), {"id": ask_id(t), "text": t, "domain": domain, "rule": rule, "intent": intent, "call": call,
+                                            "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()})
+    return list(rows.values())
+
+
+def write_cases(teacher: str, domain: str, calls: int, n: int = 10, path: Path = CASES) -> int:
+    """Until this teacher has made `calls` calls for every rule of `domain`'s pack, one call per rule at a time, so every
+    rule gets the same number of use cases and near misses. A request already written is kept once."""
+    rules = {k: v for k, v in teacher_rules(domain=domain).items() if v["pack"] == domain}
+    written = 0
+    for rule in sorted(rules):
+        while True:
+            have = list(read_jsonl(path)) if path.exists() else []
+            if len({r["call"] for r in have if r["rule"] == rule and r["written_by"].startswith(teacher + ":")}) >= calls:
+                break
+            avoid = [r["text"] for r in have if r["rule"] == rule][-AVOID:]
+            call = "c_" + hashlib.sha256(f"{teacher}\n{rule}\n{now()}\n{len(have)}".encode()).hexdigest()[:12]
+            answer = ask_teacher(teacher, cases_prompt(domain, rule, rules, n, avoid), cases_schema(n), "cases", CASE_ROUND)
+            seen = {r["id"] for r in have}
+            rows = [r for r in cases_rows(teacher, domain, rule, call, answer) if r["id"] not in seen]
+            append(path, rows)
+            written += len(rows)
+    return written
+
+
 def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) -> list[dict[str, Any]]:
     focus = json.loads((INPUTS / "focus.json").read_text(encoding="utf-8"))[focus_index]
     written = list(read_jsonl(INPUTS / "asks.jsonl")) if (INPUTS / "asks.jsonl").exists() else []
@@ -240,11 +294,10 @@ def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) 
 
 def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl", shard: tuple[int, int] = (0, 1)) -> int:
     """Labels the Asks in `asks` (the written ones, or the owner's in the private store) this teacher has not labelled
-    in any round, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every n-th Ask from the
-    i-th, so n processes can label one file side by side."""
+    against their domain's current rules, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every
+    n-th Ask from the i-th, so n processes can label one file side by side."""
     readings = readings_path(teacher, round_)
-    done = {r["ask"] for path in (PRIVATE / "readings").glob(f"{teacher}*.jsonl") for r in read_jsonl(path)}
-    todo = [a for k, a in enumerate(read_jsonl(asks)) if a["id"] not in done and k % shard[1] == shard[0]]
+    todo = [a for k, a in enumerate(read_jsonl(asks)) if k % shard[1] == shard[0]]
     by_domain: dict[str | None, list[dict[str, Any]]] = {}
     for a in todo:
         by_domain.setdefault(a.get("domain"), []).append(a)
@@ -255,7 +308,9 @@ def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks
 
 
 def label_part(teacher: str, batch: int, round_: int, readings: Path, rules: dict[str, dict[str, str]], todo: list[dict[str, Any]]) -> int:
-    digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
+    digest = rule_set_digest(rules)
+    done = {r["ask"] for path in (PRIVATE / "readings").glob(f"{teacher}*.jsonl") for r in read_jsonl(path) if r.get("rule_set") == digest}
+    todo = [a for a in todo if a["id"] not in done]
     sets = PRIVATE / "rule-sets" / f"{digest}.json"
     sets.parent.mkdir(parents=True, exist_ok=True)
     sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
@@ -294,6 +349,11 @@ def main() -> None:
     pk.add_argument("--teacher", choices=TEACHERS, required=True)
     pk.add_argument("--domain", required=True)
     pk.add_argument("--n", type=int, default=12)
+    cs = sub.add_parser("cases")
+    cs.add_argument("--teacher", choices=TEACHERS, required=True)
+    cs.add_argument("--domain", required=True)
+    cs.add_argument("--calls", type=int, required=True, help="calls per rule from this teacher")
+    cs.add_argument("--n", type=int, default=10)
     ex = sub.add_parser("examples")
     ex.add_argument("--teacher", choices=TEACHERS, required=True)
     ex.add_argument("--domain", required=True)
@@ -316,6 +376,8 @@ def main() -> None:
     if args.cmd == "pack":
         row = write_pack(args.teacher, args.domain, args.n)
         print(json.dumps({"domain": row["domain"], "rules": len(row["rules"])}))
+    elif args.cmd == "cases":
+        print(json.dumps({"written": write_cases(args.teacher, args.domain, args.calls, args.n)}))
     elif args.cmd == "examples":
         print(json.dumps({"written": write_examples(args.teacher, args.domain, args.n)}))
     elif args.cmd == "write":

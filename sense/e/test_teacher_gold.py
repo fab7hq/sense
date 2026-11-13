@@ -35,3 +35,24 @@ def test_a_judgement_overrides_even_what_the_readings_agree_on():
     readings = [reading(effects=("read", "write")), reading(effects=("read", "write"))]
     a, _ = gold_rows({"id": "w_1", "text": "Chosen route: review. turn this into a plan"}, readings, {"effects": ["read"]}, RULES, "train")
     assert a["effects"] == ["read"]
+
+
+def test_only_readings_against_the_asks_current_rules_count(tmp_path, monkeypatch):
+    import json
+    import sense.e.teacher_gold as G
+    monkeypatch.setattr(G, "PRIVATE", tmp_path)
+    (tmp_path / "readings").mkdir()
+    for teacher, rows in {"codex": [("w_1", "old"), ("w_1", "new")], "agy": [("w_1", "old"), ("w_2", "new")]}.items():
+        (tmp_path / "readings" / f"{teacher}.r4.jsonl").write_text("".join(
+            json.dumps(reading() | {"ask": a, "teacher": f"{teacher}:m", "rule_set": d}) + "\n" for a, d in rows))
+    assert G.all_readings({"w_1", "w_2"}, {"w_1": "old", "w_2": "new"}).keys() == {"w_1"}
+    assert G.all_readings({"w_1", "w_2"}, {"w_1": "new", "w_2": "new"}) == {}
+
+
+def test_cases_split_by_the_call_that_wrote_them_so_each_rule_has_its_share():
+    from sense.e.teacher_gold import case_splits
+    cases = [{"id": f"w_{r}{c}{k}", "rule": r, "call": f"{r}{c}"} for r in "ab" for c in range(7) for k in range(2)]
+    got = case_splits(cases)
+    for r in "ab":
+        by_call = {c: {got[f"w_{r}{c}{k}"] for k in range(2)} for c in range(7)}
+        assert by_call == {0: {"test"}, 1: {"calibration"}, 2: {"train"}, 3: {"train"}, 4: {"train"}, 5: {"train"}, 6: {"test"}}
