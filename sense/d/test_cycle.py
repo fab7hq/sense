@@ -26,12 +26,36 @@ def setup(tmp_path, pending=0):
     return cycle.Context(store=tmp_path / "store", hostlab=tmp_path / "hostlab", observed=tmp_path / "observed", commit="c1"), out
 
 
-def test_with_nothing_to_review_every_step_runs_in_order_and_it_stops_for_the_owner(tmp_path):
+def test_with_nothing_to_review_it_runs_to_the_mac_smoke_and_stops_for_the_pod(tmp_path):
     ctx, out = setup(tmp_path)
     run = Fake(out=out)
     result = cycle.run_cycle(ctx, run)
-    assert run.ran == [s.name for s in cycle.STEPS]
+    names = [s.name for s in cycle.STEPS]
+    assert run.ran == names[: names.index("smoke-verify") + 1]
+    assert result["stopped"] == "pod" and result["at"] == "smoke-verify"
+
+
+def test_the_pods_model_goes_on_to_export_verify_and_the_report_for_the_owner(tmp_path):
+    ctx, out = setup(tmp_path)
+    ctx.snap, ctx.run_dir = tmp_path / "store" / "snapshots" / "d" / "abc", tmp_path / "store" / "runs" / "d" / "r1"
+    run = Fake(out=out)
+    result = cycle.run_cycle(ctx, run, start="export")
+    assert run.ran == ["export", "verify", "report"]
     assert result["stopped"] == "owner" and result["at"] == "report"
+
+
+def test_the_mac_smoke_trains_only_a_few_steps_and_verifies_its_own_bundle(tmp_path):
+    ctx, out = setup(tmp_path)
+    seen = {}
+
+    def spy(step, argv, cwd):
+        seen[step] = argv
+        return 0, out.get(step, "")
+
+    cycle.run_cycle(ctx, spy)
+    assert seen["smoke"][seen["smoke"].index("--max-steps") + 1] == str(cycle.SMOKE_STEPS)
+    assert str(ctx.run_dir / "smoke.pt") in seen["smoke"] and str(ctx.run_dir / "smoke.pt") in seen["smoke-export"]
+    assert str(ctx.run_dir / "smoke-bundle") in seen["smoke-verify"]
 
 
 def test_it_stops_after_triage_while_texts_wait_for_review(tmp_path):
@@ -57,11 +81,11 @@ def test_coverage_short_stops_before_training(tmp_path):
     out["coverage"] = json.dumps({"checks": 5, "short": [{"name": "training frames: codex waiting_question", "have": 6, "need": 10}]})
     run = Fake(fail={"coverage"}, out=out)
     result = cycle.run_cycle(ctx, run)
-    assert run.ran[-1] == "coverage" and "train" not in run.ran
+    assert run.ran[-1] == "coverage" and "smoke" not in run.ran
     assert result["stopped"] == "failed" and result["at"] == "coverage"
 
 
-def test_training_reads_the_snapshot_and_writes_into_its_own_run(tmp_path):
+def test_the_smoke_and_the_report_read_the_snapshot_and_write_into_its_own_run(tmp_path):
     ctx, out = setup(tmp_path)
     seen = {}
     run = Fake(out=out)
@@ -71,11 +95,12 @@ def test_training_reads_the_snapshot_and_writes_into_its_own_run(tmp_path):
         return run(step, argv, cwd)
 
     cycle.run_cycle(ctx, spy)
+    cycle.run_cycle(ctx, spy, start="export")
     snap_labels = str(tmp_path / "store" / "snapshots" / "d" / "abc" / "labels")
-    assert snap_labels in seen["coverage"] and snap_labels in seen["train"] and snap_labels in seen["report"]
+    assert snap_labels in seen["coverage"] and snap_labels in seen["smoke"] and snap_labels in seen["report"]
     run_dir = ctx.run_dir
     assert run_dir.parent == tmp_path / "store" / "runs" / "d"
-    assert str(run_dir / "model.pt") in seen["train"] and str(run_dir / "report.json") in seen["report"]
+    assert str(run_dir / "model.pt") in seen["export"] and str(run_dir / "report.json") in seen["report"]
     assert seen["export"][-2:] == ["--run", str(run_dir)]
 
 

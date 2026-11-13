@@ -46,9 +46,10 @@ before the run, never during it. What each label means is in
   report take its `labels/` folder, and each run is recorded under `runs/<model>/`.
   `python -m sense.core.store verify <snapshot>` checks that nothing changed it.
 - **One command runs a release's steps:** `python -m sense.d.cycle` labels, reads, triages, splits,
-  snapshots, checks coverage, trains on the Mac, exports (its manifest names `trained_from`), verifies
-  and reports. It stops for review, on a failure, and at the report; `--from <step>` goes on. It never
-  publishes or spends.
+  snapshots, checks coverage, and runs the partial Mac run (300 steps, exported and verified). It
+  stops for review, on a failure, and for the pod. The pod's model comes back with `--from export
+  --snapshot <snapshot> --model <model.pt>`, which exports (its manifest names `trained_from`),
+  verifies and reports. It never publishes or spends.
 - **Retention:** `python -m sense.core.store clean` lists what is old and unnamed by a release;
   `--apply` deletes it.
 - **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.d.coverage

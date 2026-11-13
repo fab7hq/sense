@@ -1,11 +1,13 @@
-"""One sense-d release, from labelled frames to a report, in order (plans/sense-harden/spec/layout-and-data.md §5).
+"""One sense-d release, from labelled frames to a report, in order.
 
     python -m sense.d.cycle [--from <step>]
+    python -m sense.d.cycle --from export --snapshot <snapshot> --model <the pod's model.pt>
 
 It stops where a person or a failure has to act: texts waiting for review after triage, a step that failed
-(coverage short among them), and the report, which the owner reads before anything is published. A rerun with
-`--from` starts at the step that stopped it. Observation runs before it (`bin/hostlab observe`); nothing here
-spends money or publishes.
+(coverage short among them), the pod, and the report, which the owner reads before anything is published. The Mac
+trains only a smoke, a few steps through export and verify, to prove the training runs; the whole training runs on a
+Runpod pod, on the owner's yes and cap, and its model comes back here with `--from export`. Observation runs before
+it (`bin/hostlab observe`); nothing here spends money or publishes.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from sense.core import paths, store
 
 SENSE = paths.ROOT.parent
 PY = sys.executable
+SMOKE_STEPS = 300      # a partial run on the full run's schedule: it proves the training runs, not the model
 
 
 @dataclass
@@ -57,6 +60,7 @@ class Step:
     argv: Callable[[Context], list[str]]
     after: Callable[[Context, str], None] | None = None
     cleanup: Callable[[Context], None] | None = None
+    stop: str | None = None                # the cycle stops after this step, for whoever must act next
 
 
 def _stage(ctx: Context) -> list[str]:
@@ -135,8 +139,10 @@ STEPS = [
     Step("screen-split", lambda c: [PY, "-m", "sense.d.screen_split", str(c.labels)]),
     Step("snapshot", lambda c: [PY, "-m", "sense.core.store", "snapshot", "d", "--labels", str(c.labels), "--dataset", "sense/dataset"], _snapshot),
     Step("coverage", lambda c: [PY, "-m", "sense.d.coverage", _snap_labels(c)]),
-    Step("train", lambda c: [PY, "-m", "sense.d.multitask", _snap_labels(c), "--family", "all", "--seed", "0",
-                             "--save", str(c.run_dir / "model.pt"), "--out", str(c.run_dir / "scores.json")]),
+    Step("smoke", lambda c: [PY, "-m", "sense.d.multitask", _snap_labels(c), "--family", "all", "--seed", "0",
+                             "--max-steps", str(SMOKE_STEPS), "--save", str(c.run_dir / "smoke.pt"), "--out", str(c.run_dir / "smoke.json")]),
+    Step("smoke-export", lambda c: [PY, "-m", "sense.d.export", str(c.run_dir / "smoke.pt"), _snap_labels(c), "--out", str(c.run_dir / "smoke-bundle")]),
+    Step("smoke-verify", lambda c: [PY, "-m", "sense.d.verify", str(c.run_dir / "smoke-bundle")], stop="pod"),
     Step("export", lambda c: [PY, "-m", "sense.d.export", str(c.run_dir / "model.pt"), _snap_labels(c), "--out", str(c.run_dir / "bundle"),
                               "--run", str(c.run_dir)]),
     Step("verify", lambda c: [PY, "-m", "sense.d.verify", str(c.run_dir / "bundle")]),
@@ -169,6 +175,8 @@ def run_cycle(ctx: Context, run: Callable[[str, list[str], Path], tuple[int, str
                 step.cleanup(ctx)
         if step.name == "triage" and pending(ctx.labels):
             return {"stopped": "review", "at": "triage", "pending": pending(ctx.labels), "steps": done}
+        if step.stop:
+            return {"stopped": step.stop, "at": step.name, "steps": done, **({"run": str(ctx.run_dir)} if ctx.run_dir else {})}
     return {"stopped": "owner", "at": done[-1], "steps": done}
 
 
@@ -188,14 +196,19 @@ def main() -> None:
     parser.add_argument("--from", dest="start", choices=[s.name for s in STEPS])
     parser.add_argument("--hostlab", type=Path, default=SENSE.parent / "sandbox" / "hostlab")
     parser.add_argument("--snapshot", type=Path, default=None, help="With --from after snapshot: the snapshot the stopped cycle made")
+    parser.add_argument("--model", type=Path, default=None, help="With --from export: the model.pt the pod trained")
     args = parser.parse_args()
     names = [s.name for s in STEPS]
     if args.start and names.index(args.start) > names.index("snapshot") and not args.snapshot:
         parser.error(f"--from {args.start} needs --snapshot: the snapshot the stopped cycle made")
+    if args.start == "export" and not args.model:
+        parser.error("--from export needs --model: the model.pt the pod trained")
     ctx = Context(store=store.STORE, hostlab=args.hostlab, observed=SENSE.parent / "hostlab" / "runs", commit=store.head_commit())
     if args.snapshot:
         ctx.snap = args.snapshot
         ctx.run_dir = store.start_run(ctx.store, "d", ctx.snap, ctx.commit, {"family": "all", "seed": 0, "epochs": 3})
+        if args.model:
+            shutil.copyfile(args.model, ctx.run_dir / "model.pt")
     result = run_cycle(ctx, shell, args.start)
     print(json.dumps(result))
     sys.exit(0 if result["stopped"] == "owner" else 1)
