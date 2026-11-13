@@ -269,6 +269,7 @@ export function labelFrameDeterministic(frame, idx = 0) {
     'clarifying_question',
     'goal_post_stop_check',
     'goal_continues',
+    'subagent_running',
     'mid_turn_interrupt',
     'mid_turn_interrupt_early',
   ]);
