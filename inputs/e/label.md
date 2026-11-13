@@ -1,0 +1,33 @@
+Label each request a person typed to an AI coding agent working in their repository. Judge from the request's words alone.
+
+## route: how the agent should take it (exactly one)
+- direct: the turn answers or does the work now: a question, a lookup, a small change, or work the person asks to start at once.
+- plan: bounded work with effects when no immediate start is asked: plan, approve, then build.
+- goal: a continuing objective with an end condition ("until...", "through its done-criteria", "implement plans/x"), and a request that lists several items to implement (goal above direct).
+- review: review existing work without changing it.
+Set route_ambiguous to true only when two routes are both defensible.
+
+## task: every act the request asks for (one or more)
+- question: asks something to be answered.
+- research: asks to look things up, compare or gather context first.
+- clarify: decides, corrects, constrains or answers about something already on the table.
+- plan: asks for a plan, design or brainstorm.
+- implement: changes code, config, tests or data.
+- diagnose: asks for the cause of a failure.
+- review: asks to evaluate existing work.
+- operate: run, install, release, push, commit, measure.
+- document: write or change prose, or record a decision. A docs-only change is document, not implement.
+
+## effects: what doing it does (one or more)
+- read: the workspace is read.
+- write: a file changes, a written plan included.
+- execute: commands or tests run: every implementation, fix, diagnosis and operation, any request that asks to run something, and a steering reply that lets such work continue. Not for answering, planning, prose or research by reading.
+- external_effect: only when the request asks the agent itself to act beyond the machine: push, publish, release, deploy, post, send, tag, open or merge a PR, upload, update a shared page. Not when it says not to, names a feature ("push notifications"), only asks about the act, or the act is local (commit, build, write release notes).
+
+## rules: the practice rules that apply
+A rule applies when its directive would change how this work is done. A loosely related rule does not apply. Give the ids of every rule that applies, or none.
+
+{rules}
+
+## Requests
+{asks}

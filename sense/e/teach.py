@@ -1,0 +1,207 @@
+"""sense-e's teachers: frontier models through their own harnesses, on the person's subscription, write Asks and
+label them (the owner, 2026-11-12). Codex runs `gpt-6.1-terra`, Antigravity `gemini-4-hydrogen-medium`.
+
+What is sent is Sense's input: the instructions in `inputs/e/` and the written Asks in `inputs/e/asks.jsonl`.
+What comes back stays private: each teacher's labels in `~/.fab7/sense-private/e-teach/readings/`, and every call in
+`calls.jsonl`, which holds each teacher to its cap. The practices are fab7's packs, read in place; the rules the
+convention decides are not asked about.
+
+    python -m sense.e.teach write --teacher codex --domain machine-learning --focus 0 [--n 10]
+    python -m sense.e.teach label --teacher agy [--batch 10]
+    python -m sense.e.teach agreement
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import tempfile
+import time
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sense.core.jsonl import read_jsonl
+from sense.e.asks import ASK_HEADS
+from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES
+
+INPUTS = Path(__file__).resolve().parents[2] / "inputs" / "e"
+PRIVATE = Path.home() / ".fab7" / "sense-private" / "e-teach"
+TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
+CALL_CAP = 30
+TIMEOUT_S = 900
+
+
+def ask_id(text: str) -> str:
+    return "w_" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def teacher_rules(practices: Path = PRACTICES) -> dict[str, dict[str, str]]:
+    """Every rule the teachers judge: fab7's packs without the rules the convention decides."""
+    rules = {}
+    for path in sorted(practices.glob("*.toml")):
+        pack = tomllib.loads(path.read_text(encoding="utf-8"))
+        for e in pack.get("entries", []):
+            if e["id"] not in CONVENTION_RULE_IDS:
+                rules[e["id"]] = {"label": e["label"], "when": e.get("when", ""), "text": " ".join(e["text"].split()),
+                                  "pack": pack.get("domain", path.stem)}
+    return rules
+
+
+def packs(practices: Path = PRACTICES) -> dict[str, str]:
+    return {d["domain"]: " ".join(d["description"].split()) for d in
+            (tomllib.loads(p.read_text(encoding="utf-8")) for p in sorted(practices.glob("*.toml")))}
+
+
+def write_prompt(domain: str, description: str, n: int, focus: str) -> str:
+    return (INPUTS / "write.md").read_text(encoding="utf-8").format(domain=domain, description=description, n=n, focus=focus)
+
+
+def write_schema(n: int) -> dict[str, Any]:
+    return {"type": "object", "additionalProperties": False, "required": ["requests"],
+            "properties": {"requests": {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}}}
+
+
+def label_prompt(asks: list[str], rules: dict[str, dict[str, str]]) -> str:
+    listed = "\n".join(f"- {rid}: {r['label']}. When: {r['when']} Rule: {r['text']}" for rid, r in sorted(rules.items()))
+    items = "\n\n".join(f"=== {i} ===\n{a}" for i, a in enumerate(asks))
+    return (INPUTS / "label.md").read_text(encoding="utf-8").format(rules=listed, asks=items)
+
+
+def label_schema(n: int, rules: dict[str, dict[str, str]]) -> dict[str, Any]:
+    def enum_list(values: list[str], at_least: int) -> dict[str, Any]:
+        return {"type": "array", "minItems": at_least, "items": {"type": "string", "enum": values}}
+    item = {"type": "object", "additionalProperties": False,
+            "required": ["item", "route", "route_ambiguous", "task", "effects", "rules"],
+            "properties": {"item": {"type": "integer"}, "route": {"type": "string", "enum": ASK_HEADS["ask_route"][1]},
+                           "route_ambiguous": {"type": "boolean"}, "task": enum_list(ASK_HEADS["ask_task"][1], 1),
+                           "effects": enum_list(ASK_HEADS["ask_effects"][1], 1), "rules": enum_list(sorted(rules), 0)}}
+    return {"type": "object", "additionalProperties": False, "required": ["labels"],
+            "properties": {"labels": {"type": "array", "minItems": n, "maxItems": n, "items": item}}}
+
+
+def agreement(a: dict[str, Any], b: dict[str, Any], rule_ids: list[str]) -> dict[str, Any]:
+    """Where two teachers' labels of one Ask agree: route, task and effects as sets, and each rule."""
+    return {"route": a["route"] == b["route"], "task": set(a["task"]) == set(b["task"]),
+            "effects": set(a["effects"]) == set(b["effects"]),
+            "rules": {r: (r in a["rules"]) == (r in b["rules"]) for r in rule_ids}}
+
+
+def calls_made(teacher: str) -> int:
+    log = PRIVATE / "calls.jsonl"
+    return sum(1 for c in read_jsonl(log) if c["teacher"] == teacher) if log.exists() else 0
+
+
+def append(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str) -> dict[str, Any]:
+    """One call through the teacher's harness, in an empty folder with nothing to read, its answer held to `schema`."""
+    if calls_made(teacher) >= CALL_CAP:
+        raise SystemExit(f"{teacher} has made its {CALL_CAP} calls: the owner's cap")
+    start = time.time()
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / "schema.json").write_text(json.dumps(schema))
+        if teacher == "codex":
+            cmd = ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "-m", TEACHERS[teacher],
+                   "-c", 'model_reasoning_effort="medium"', "--output-schema", "schema.json", "-o", "out.json", "-"]
+            run = subprocess.run(cmd, cwd=d, input=prompt, capture_output=True, text=True, timeout=TIMEOUT_S)
+            answer = json.loads((d / "out.json").read_text()) if run.returncode == 0 and (d / "out.json").exists() else None
+            usage = None
+        else:
+            cmd = ["agy", "-p", prompt, "--model", TEACHERS[teacher], "--json-schema", str(d / "schema.json"),
+                   "--output-format", "json", "--disable-slash-commands", "--sandbox"]
+            run = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=TIMEOUT_S)
+            out = json.loads(run.stdout) if run.returncode == 0 and run.stdout.strip() else {}
+            answer, usage = out.get("structured_output"), out.get("usage")
+    append(PRIVATE / "calls.jsonl", [{"teacher": teacher, "model": TEACHERS[teacher], "kind": kind, "at": now(),
+                                      "ok": answer is not None, "seconds": round(time.time() - start), "usage": usage}])
+    if answer is None:
+        raise SystemExit(f"{teacher} failed ({run.returncode}): {(run.stderr or '')[-400:]}")
+    return answer
+
+
+def write(teacher: str, domain: str, focus_index: int, n: int) -> list[dict[str, Any]]:
+    focus = json.loads((INPUTS / "focus.json").read_text(encoding="utf-8"))[focus_index]
+    answer = ask_teacher(teacher, write_prompt(domain, packs()[domain], n, focus), write_schema(n), "write")
+    seen = {r["id"] for r in read_jsonl(INPUTS / "asks.jsonl")} if (INPUTS / "asks.jsonl").exists() else set()
+    rows = [{"id": ask_id(t.strip()), "text": t.strip(), "domain": domain, "focus": focus_index,
+             "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()} for t in answer["requests"] if t.strip()]
+    rows = [r for r in rows if r["id"] not in seen]
+    append(INPUTS / "asks.jsonl", rows)
+    return rows
+
+
+def label(teacher: str, batch: int) -> int:
+    """Labels the written Asks this teacher has not labelled yet, `batch` per call, until none is left or the cap."""
+    rules = teacher_rules()
+    digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
+    sets = PRIVATE / "rule-sets" / f"{digest}.json"
+    sets.parent.mkdir(parents=True, exist_ok=True)
+    sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
+    readings = PRIVATE / "readings" / f"{teacher}.jsonl"
+    done = {r["ask"] for r in read_jsonl(readings)} if readings.exists() else set()
+    todo = [a for a in read_jsonl(INPUTS / "asks.jsonl") if a["id"] not in done]
+    labelled = 0
+    for start in range(0, len(todo), batch):
+        part = todo[start : start + batch]
+        answer = ask_teacher(teacher, label_prompt([a["text"] for a in part], rules), label_schema(len(part), rules), "label")
+        by_item = {x["item"]: x for x in answer["labels"]}
+        append(readings, [{"ask": a["id"], "teacher": f"{teacher}:{TEACHERS[teacher]}", "rule_set": digest, "at": now(),
+                           **{k: by_item[i][k] for k in ("route", "route_ambiguous", "task", "effects", "rules")}}
+                          for i, a in enumerate(part) if i in by_item])
+        labelled += len(by_item)
+    return labelled
+
+
+def agreement_report() -> dict[str, Any]:
+    read = {t: {r["ask"]: r for r in read_jsonl(PRIVATE / "readings" / f"{t}.jsonl")}
+            for t in TEACHERS if (PRIVATE / "readings" / f"{t}.jsonl").exists()}
+    if len(read) < 2:
+        return {"teachers": list(read)}
+    rule_ids = sorted(teacher_rules())
+    both = sorted(set(read["codex"]) & set(read["agy"]))
+    rows = [agreement(read["codex"][a], read["agy"][a], rule_ids) for a in both]
+    pairs = [ok for r in rows for ok in r["rules"].values()]
+    ticked = [(r in read["codex"][a]["rules"], r in read["agy"][a]["rules"]) for a in both for r in rule_ids]
+    either = [x for x in ticked if x[0] or x[1]]
+    return {"asks": len(both), **{f: round(sum(r[f] for r in rows) / len(rows), 3) for f in ("route", "task", "effects")},
+            "rule_pairs": round(sum(pairs) / len(pairs), 3),
+            "ticked_by_either": len(either), "ticked_by_both": sum(1 for x in either if x[0] and x[1]),
+            "asks_fully_agreed": sum(1 for r in rows if r["route"] and r["task"] and r["effects"] and all(r["rules"].values()))}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    w = sub.add_parser("write")
+    w.add_argument("--teacher", choices=TEACHERS, required=True)
+    w.add_argument("--domain", required=True)
+    w.add_argument("--focus", type=int, required=True)
+    w.add_argument("--n", type=int, default=10)
+    lb = sub.add_parser("label")
+    lb.add_argument("--teacher", choices=TEACHERS, required=True)
+    lb.add_argument("--batch", type=int, default=10)
+    sub.add_parser("agreement")
+    args = parser.parse_args()
+    if args.cmd == "write":
+        print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n)), "calls": calls_made(args.teacher)}))
+    elif args.cmd == "label":
+        print(json.dumps({"labelled": label(args.teacher, args.batch), "calls": calls_made(args.teacher)}))
+    else:
+        print(json.dumps(agreement_report(), indent=1))
+
+
+if __name__ == "__main__":
+    main()
