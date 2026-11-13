@@ -51,19 +51,21 @@ def packet(readings: list[dict[str, Any]], rule_ids: list[str]) -> dict[str, Any
 
 def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[str, Any], rule_ids: list[str],
               split: str, source: str = "teachers") -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
-    """The Ask's gold row and its rule rows, or None while an item it split on is not judged yet."""
+    """The Ask's gold row and its rule rows, or None while an item it split on is not judged yet. A judgement wins
+    over what the readings agree on, so the judge can hold agreed labels to a later ruling."""
     p = packet(readings, rule_ids)
     labels = dict(p["agreed"])
     for field in ("route", "task", "effects"):
-        if field in p["split"]:
-            if field not in judged:
-                return None
+        if field in judged:
             labels[field] = judged[field]
-    rules = dict(labels.pop("rules"))
-    for rule in p["split"].get("rules", {}):
-        if f"rule:{rule}" not in judged:
+        elif field in p["split"]:
             return None
-        rules[rule] = bool(judged[f"rule:{rule}"])
+    rules = dict(labels.pop("rules"))
+    for rule in rule_ids:
+        if f"rule:{rule}" in judged:
+            rules[rule] = bool(judged[f"rule:{rule}"])
+        elif rule in p["split"].get("rules", {}):
+            return None
     ambiguous = judged.get("route_ambiguous", sum(r["route_ambiguous"] for r in readings) * 2 > len(readings))
     row = {"kind": "ask", "id": ask["id"], "text": ask["text"], "task": sorted(labels["task"]),
            "result": derive_result(labels["route"], set(labels["task"]), set(labels["effects"])), "effects": sorted(labels["effects"]),

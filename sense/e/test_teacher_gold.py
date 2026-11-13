@@ -29,3 +29,9 @@ def test_the_judge_settles_each_split_item_and_the_result_follows_the_labels():
 def test_an_item_left_unjudged_keeps_the_ask_out():
     readings = [reading(route="plan"), reading(route="goal")]
     assert gold_rows({"id": "w_1", "text": "x"}, readings, {}, RULES, "train") is None
+
+
+def test_a_judgement_overrides_even_what_the_readings_agree_on():
+    readings = [reading(effects=("read", "write")), reading(effects=("read", "write"))]
+    a, _ = gold_rows({"id": "w_1", "text": "Chosen route: review. turn this into a plan"}, readings, {"effects": ["read"]}, RULES, "train")
+    assert a["effects"] == ["read"]
