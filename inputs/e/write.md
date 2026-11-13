@@ -10,3 +10,6 @@ Make them read like real people at work:
 - Name concrete things a real repository has: files, modules, functions, scripts, configs, data sets, dashboards, services.
 - Each request stands alone and differs from the others in what it asks for.
 - Do not number them, explain them, or mention that they are examples.
+
+Already written for this domain; write different ones:
+{avoid}

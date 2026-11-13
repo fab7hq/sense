@@ -2,8 +2,8 @@
 agrees the label stands, and the harness judges each item they split on, picking what fits the labelling
 convention (`inputs/e/label.md`). Judgements are an append-only log with reasons.
 
-    python -m sense.e.teacher_gold packets <out.jsonl>     the Asks with their split items, for the judge
-    python -m sense.e.teacher_gold build                   gold Asks and rule rows, split, into the labels folder
+    python -m sense.e.teacher_gold packets written|chosen <out.jsonl>   the Asks with split items not judged yet
+    python -m sense.e.teacher_gold build written|chosen                 gold Asks and rule rows, split, into the labels folder
 """
 from __future__ import annotations
 
@@ -20,7 +20,13 @@ from sense.e.teach import INPUTS, PRIVATE, TEACHERS, readings_path, teacher_rule
 JUDGED = PRIVATE / "judged.jsonl"
 LABELS = Path.home() / ".fab7" / "sense-private" / "labels"
 SPLITS = Path.home() / ".fab7" / "sense-private" / "splits" / "e" / "teacher_asks.jsonl"
-ROUNDS = (1, 2)
+ROUNDS = (1, 2, 3)
+# Each source of Asks: where its words are, where its gold goes, and its rows' `source`. A written Ask gets its split
+# here; the owner's chosen-route Asks keep the split they already have.
+SOURCES = {
+    "written": {"asks": INPUTS / "asks.jsonl", "out": ("teacher_ask.jsonl", "teacher_rule.jsonl"), "source": "teachers"},
+    "chosen": {"asks": LABELS / "chosen_ask.jsonl", "out": ("teacher_chosen_ask.jsonl", "teacher_chosen_rule.jsonl"), "source": "owner"},
+}
 TEST_SHARE, CALIBRATION_SHARE = 0.25, 0.15
 
 
@@ -44,7 +50,7 @@ def packet(readings: list[dict[str, Any]], rule_ids: list[str]) -> dict[str, Any
 
 
 def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[str, Any], rule_ids: list[str],
-              split: str) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+              split: str, source: str = "teachers") -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
     """The Ask's gold row and its rule rows, or None while an item it split on is not judged yet."""
     p = packet(readings, rule_ids)
     labels = dict(p["agreed"])
@@ -61,19 +67,21 @@ def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[
     ambiguous = judged.get("route_ambiguous", sum(r["route_ambiguous"] for r in readings) * 2 > len(readings))
     row = {"kind": "ask", "id": ask["id"], "text": ask["text"], "task": sorted(labels["task"]),
            "result": derive_result(labels["route"], set(labels["task"]), set(labels["effects"])), "effects": sorted(labels["effects"]),
-           "route": labels["route"], "route_ambiguous": bool(ambiguous), "source": "teachers", "split": split}
+           "route": labels["route"], "route_ambiguous": bool(ambiguous), "source": source, "labelled_by": "teachers", "split": split}
     return row, [{"kind": "rule", "id": f"r_{ask['id']}_{rule}", "ask": ask["id"], "rule": rule, "relevant": rules[rule],
-                  "source": "teachers", "split": split} for rule in rule_ids]
+                  "source": source, "labelled_by": "teachers", "split": split} for rule in rule_ids]
 
 
-def all_readings() -> dict[str, list[dict[str, Any]]]:
+def all_readings(ask_ids: set[str] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Each Ask's readings, for the Asks every teacher has read."""
     by_ask: dict[str, list[dict[str, Any]]] = {}
     for teacher in TEACHERS:
         for n in ROUNDS:
             if readings_path(teacher, n).exists():
                 for r in read_jsonl(readings_path(teacher, n)):
-                    by_ask.setdefault(r["ask"], []).append(r)
-    return by_ask
+                    if ask_ids is None or r["ask"] in ask_ids:
+                        by_ask.setdefault(r["ask"], []).append(r)
+    return {a: rs for a, rs in by_ask.items() if {r["teacher"].split(":")[0] for r in rs} == set(TEACHERS)}
 
 
 def judged_items() -> dict[str, dict[str, Any]]:
@@ -84,11 +92,15 @@ def judged_items() -> dict[str, dict[str, Any]]:
     return out
 
 
-def write_packets(out: Path) -> int:
+def write_packets(source: str, out: Path) -> int:
+    """The Asks with an item the readings split on that is not judged yet."""
     rules = teacher_rules()
-    asks = {a["id"]: a for a in read_jsonl(INPUTS / "asks.jsonl")}
+    asks = {a["id"]: a for a in read_jsonl(SOURCES[source]["asks"])}
+    judged = judged_items()
     rows = []
-    for ask_id, readings in sorted(all_readings().items()):
+    for ask_id, readings in sorted(all_readings(set(asks)).items()):
+        if gold_rows(asks[ask_id], readings, judged.get(ask_id, {}), sorted(rules), "train") is not None:
+            continue
         p = packet(readings, sorted(rules))
         if p["split"]:
             if "rules" in p["split"]:
@@ -100,33 +112,39 @@ def write_packets(out: Path) -> int:
     return len(rows)
 
 
-def build() -> dict[str, int]:
+def build(source: str) -> dict[str, int]:
+    spec = SOURCES[source]
     rule_ids = sorted(teacher_rules())
-    asks = {a["id"]: a for a in read_jsonl(INPUTS / "asks.jsonl")}
-    readings, judged = all_readings(), judged_items()
+    asks = {a["id"]: a for a in read_jsonl(spec["asks"])}
+    readings, judged = all_readings(set(asks)), judged_items()
     ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, "train") is not None}
-    n = len(ready)
-    assigned = splits.keep_or_assign(SPLITS, {a: 1 for a in ready}, lambda test, _: len(test) < TEST_SHARE * n, CALIBRATION_SHARE,
-                                     "teacher Asks: test first to its share, then calibration, then train")
+    if source == "written":
+        n = len(ready)
+        assigned = splits.keep_or_assign(SPLITS, {a: 1 for a in ready}, lambda test, _: len(test) < TEST_SHARE * n, CALIBRATION_SHARE,
+                                         "teacher Asks: test first to its share, then calibration, then train")
+    else:
+        assigned = {a: asks[a]["split"] for a in ready}
     ask_rows, rule_rows = [], []
     for a, rs in sorted(ready.items()):
-        row, rules = gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, assigned[a])
+        row, rules = gold_rows(asks[a], rs, judged.get(a, {}), rule_ids, assigned[a], spec["source"])
         ask_rows.append(row)
         rule_rows += rules
-    for name, rows in (("teacher_ask.jsonl", ask_rows), ("teacher_rule.jsonl", rule_rows)):
+    for name, rows in zip(spec["out"], (ask_rows, rule_rows)):
         (LABELS / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         (LABELS / name).chmod(0o600)
-    return {"asks": len(ask_rows), "rules": len(rule_rows), "waiting_for_the_judge": len(readings) - len(ready),
+    return {"asks": len(ask_rows), "rules": len(rule_rows), "read_by_every_teacher": len(readings), "waiting_for_the_judge": len(readings) - len(ready),
             **{s: sum(r["split"] == s for r in ask_rows) for s in ("train", "calibration", "test")}}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("packets").add_argument("out", type=Path)
-    sub.add_parser("build")
+    pk = sub.add_parser("packets")
+    pk.add_argument("source", choices=SOURCES)
+    pk.add_argument("out", type=Path)
+    sub.add_parser("build").add_argument("source", choices=SOURCES)
     args = parser.parse_args()
-    print(json.dumps({"packets": write_packets(args.out)} if args.cmd == "packets" else build()))
+    print(json.dumps({"packets": write_packets(args.source, args.out)} if args.cmd == "packets" else build(args.source)))
 
 
 if __name__ == "__main__":

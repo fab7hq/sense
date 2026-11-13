@@ -154,15 +154,15 @@ def ask_logits_of(model: SenseAskModel, tokenizer: Tokenizer, rows: list[dict[st
     return {head: torch.cat(p) for head, p in parts.items()}
 
 
-def is_real(row: dict[str, Any]) -> bool:
-    """A labelled intent someone typed, as against a train-only paraphrase or generated intent."""
-    return row["source"] != "template"
+# The gold Asks: the owner's own, labelled by the harness, then the owner's chosen-route Asks and the Asks the
+# frontier teachers wrote, each labelled by the teachers and judged by the harness (the owner, 2026-11-13). Rows a
+# local model wrote or labelled are not read.
+ASK_FILES = ["ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl"]
 
 
 def training_rows(labels: Path) -> list[dict[str, Any]]:
-    """The gold rows and those under a chosen route, plus the train-only paraphrases, generated intents, contrast edits and LLM-written Asks beside them."""
-    files = ["ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
-    return [row for name in files if (labels / name).exists() for row in read_jsonl(labels / name)]
+    """Every gold Ask; each row carries its split."""
+    return [row for name in ASK_FILES if (labels / name).exists() for row in read_jsonl(labels / name)]
 
 
 def calibrate_ask_heads(logits: dict[str, np.ndarray], rows: list[dict[str, Any]]) -> dict[str, Any]:

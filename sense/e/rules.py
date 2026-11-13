@@ -74,12 +74,9 @@ def rule_documents(practices_dir: Path) -> dict[str, dict[str, str]]:
     return docs
 
 
+RULE_FILES = ["rule.jsonl", "teacher_chosen_rule.jsonl", "teacher_rule.jsonl"]
+
+
 def rule_rows(labels: Path) -> list[dict[str, Any]]:
-    """The gold rule rows, plus those of the train-only paraphrases and generated intents."""
-    files = ["paraphrase_rule.jsonl", "generated_rule.jsonl"]
-    return gold_rule_rows(labels) + [row for name in files if (labels / name).exists() for row in read_jsonl(labels / name)]
-
-
-def gold_rule_rows(labels: Path) -> list[dict[str, Any]]:
-    """The gold rule rows, of the owner's Asks and of Asks under a chosen route."""
-    return [row for name in ("rule.jsonl", "chosen_rule.jsonl") if (labels / name).exists() for row in read_jsonl(labels / name)]
+    """The gold rule rows, beside the gold Asks of `asks.ASK_FILES`."""
+    return [row for name in RULE_FILES if (labels / name).exists() for row in read_jsonl(labels / name)]

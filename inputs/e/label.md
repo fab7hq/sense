@@ -29,5 +29,8 @@ A rule applies when its directive would change how this work is done: an agent t
 
 {rules}
 
+## A chosen line
+A request may start with "Chosen route: <route>. ", "Chosen plan: <slug>: <title>: <paragraph>. ", or both, then the person's words. The route is the chosen one, and task, effects and rules are what the words ask for done that way: "Chosen route: plan." on "add rate limiting to login" is a plan task with read and write effects (a written plan), and its rules are a plan's.
+
 ## Requests
 {asks}

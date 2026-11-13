@@ -31,7 +31,10 @@ INPUTS = Path(__file__).resolve().parents[2] / "inputs" / "e"
 PRIVATE = Path.home() / ".fab7" / "sense-private" / "e-teach"
 TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
 # Calls each teacher may make per round, as the owner capped them: the pilot, then its relabel with sharper instructions.
+# Later rounds build the full data set with no cap (the owner, 2026-11-13).
 CALL_CAPS = {1: 30, 2: 20}
+# Asks a write call is shown so it writes different ones.
+AVOID = 40
 TIMEOUT_S = 900
 
 
@@ -56,8 +59,9 @@ def packs(practices: Path = PRACTICES) -> dict[str, str]:
             (tomllib.loads(p.read_text(encoding="utf-8")) for p in sorted(practices.glob("*.toml")))}
 
 
-def write_prompt(domain: str, description: str, n: int, focus: str) -> str:
-    return (INPUTS / "write.md").read_text(encoding="utf-8").format(domain=domain, description=description, n=n, focus=focus)
+def write_prompt(domain: str, description: str, n: int, focus: str, avoid: list[str] = ()) -> str:
+    written = "\n".join(f"- {a}" for a in avoid) or "- (none yet)"
+    return (INPUTS / "write.md").read_text(encoding="utf-8").format(domain=domain, description=description, n=n, focus=focus, avoid=written)
 
 
 def write_schema(n: int) -> dict[str, Any]:
@@ -112,8 +116,9 @@ def now() -> str:
 
 def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, round_: int = 1) -> dict[str, Any]:
     """One call through the teacher's harness, in an empty folder with nothing to read, its answer held to `schema`."""
-    if calls_made(teacher, round_) >= CALL_CAPS[round_]:
-        raise SystemExit(f"{teacher} has made its {CALL_CAPS[round_]} calls of round {round_}: the owner's cap")
+    cap = CALL_CAPS.get(round_)
+    if cap is not None and calls_made(teacher, round_) >= cap:
+        raise SystemExit(f"{teacher} has made its {cap} calls of round {round_}: the owner's cap")
     start = time.time()
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
@@ -137,10 +142,12 @@ def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, ro
     return answer
 
 
-def write(teacher: str, domain: str, focus_index: int, n: int) -> list[dict[str, Any]]:
+def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) -> list[dict[str, Any]]:
     focus = json.loads((INPUTS / "focus.json").read_text(encoding="utf-8"))[focus_index]
-    answer = ask_teacher(teacher, write_prompt(domain, packs()[domain], n, focus), write_schema(n), "write")
-    seen = {r["id"] for r in read_jsonl(INPUTS / "asks.jsonl")} if (INPUTS / "asks.jsonl").exists() else set()
+    written = list(read_jsonl(INPUTS / "asks.jsonl")) if (INPUTS / "asks.jsonl").exists() else []
+    avoid = [r["text"] for r in written if r["domain"] == domain and r["focus"] == focus_index][-AVOID:]
+    answer = ask_teacher(teacher, write_prompt(domain, packs()[domain], n, focus, avoid), write_schema(n), "write", round_)
+    seen = {r["id"] for r in written}
     rows = [{"id": ask_id(t.strip()), "text": t.strip(), "domain": domain, "focus": focus_index,
              "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()} for t in answer["requests"] if t.strip()]
     rows = [r for r in rows if r["id"] not in seen]
@@ -148,8 +155,9 @@ def write(teacher: str, domain: str, focus_index: int, n: int) -> list[dict[str,
     return rows
 
 
-def label(teacher: str, batch: int, round_: int = 1) -> int:
-    """Labels the written Asks this teacher has not labelled yet, `batch` per call, until none is left or the cap."""
+def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl") -> int:
+    """Labels the Asks in `asks` (the written ones, or the owner's in the private store) this teacher has not labelled
+    yet in this round, `batch` per call, until none is left or the cap."""
     rules = teacher_rules()
     digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
     sets = PRIVATE / "rule-sets" / f"{digest}.json"
@@ -157,7 +165,7 @@ def label(teacher: str, batch: int, round_: int = 1) -> int:
     sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
     readings = readings_path(teacher, round_)
     done = {r["ask"] for r in read_jsonl(readings)} if readings.exists() else set()
-    todo = [a for a in read_jsonl(INPUTS / "asks.jsonl") if a["id"] not in done]
+    todo = [a for a in read_jsonl(asks) if a["id"] not in done]
     labelled = 0
     for start in range(0, len(todo), batch):
         part = todo[start : start + batch]
@@ -194,17 +202,19 @@ def main() -> None:
     w.add_argument("--domain", required=True)
     w.add_argument("--focus", type=int, required=True)
     w.add_argument("--n", type=int, default=10)
+    w.add_argument("--round", type=int, default=1)
     lb = sub.add_parser("label")
     lb.add_argument("--teacher", choices=TEACHERS, required=True)
     lb.add_argument("--batch", type=int, default=10)
-    lb.add_argument("--round", type=int, default=1, choices=sorted(CALL_CAPS))
+    lb.add_argument("--round", type=int, default=1)
+    lb.add_argument("--asks", type=Path, default=INPUTS / "asks.jsonl")
     ag = sub.add_parser("agreement")
-    ag.add_argument("--round", type=int, default=1, choices=sorted(CALL_CAPS))
+    ag.add_argument("--round", type=int, default=1)
     args = parser.parse_args()
     if args.cmd == "write":
-        print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n)), "calls": calls_made(args.teacher)}))
+        print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n, args.round)), "calls": calls_made(args.teacher, args.round)}))
     elif args.cmd == "label":
-        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round), "calls": calls_made(args.teacher, args.round)}))
+        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round, args.asks), "calls": calls_made(args.teacher, args.round)}))
     else:
         print(json.dumps(agreement_report(args.round), indent=1))
 

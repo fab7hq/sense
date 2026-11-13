@@ -22,7 +22,7 @@ def test_the_judge_settles_each_split_item_and_the_result_follows_the_labels():
     ask = {"id": "w_1", "text": "Plan the parser"}
     a, rules = gold_rows(ask, readings, judged, RULES, "test")
     assert a == {"kind": "ask", "id": "w_1", "text": "Plan the parser", "task": ["plan"], "result": "plan", "effects": ["read", "write"],
-                 "route": "plan", "route_ambiguous": False, "source": "teachers", "split": "test"}
+                 "route": "plan", "route_ambiguous": False, "source": "teachers", "labelled_by": "teachers", "split": "test"}
     assert [(r["rule"], r["relevant"]) for r in rules] == [("practice.a", True), ("practice.b", False), ("practice.c", False)]
 
 

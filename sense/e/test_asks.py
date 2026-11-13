@@ -96,10 +96,10 @@ def test_head_logits_hold_one_column_per_class_from_one_row_per_question():
     assert {h: tuple(x.shape) for h, x in logits.items()} == {h: (2, len(ASK_HEADS[h][1])) for h in QUESTION_HEADS}
 
 
-def test_training_rows_read_the_gold_set_and_every_train_only_file(tmp_path: Path):
-    for name in ("ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"):
+def test_training_rows_read_the_gold_asks_and_no_row_a_local_model_made(tmp_path: Path):
+    for name in ("ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "llm_ask.jsonl"):
         (tmp_path / name).write_text(json.dumps(ask_row(0, "train") | {"id": name}) + "\n")
-    assert [r["id"] for r in training_rows(tmp_path)] == ["ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "generated_ask.jsonl", "contrast_ask.jsonl", "llm_ask.jsonl"]
+    assert [r["id"] for r in training_rows(tmp_path)] == ["ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl"]
 
 
 def test_a_text_is_tokenized_once_however_many_rows_and_epochs_read_it():
