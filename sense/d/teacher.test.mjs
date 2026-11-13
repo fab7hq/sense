@@ -391,6 +391,11 @@ test("after its turn's Stop, a sub-agent still running is post-hook work; mid-tu
   const busy = {...frame(stopped, ['● Spawned 1 subagent (ctrl+o to expand)', '⣻  Delegating...', rule, '>', rule, '  ● Agent(self: File lister) · Gemini 3.8 Flash  Working · 8s', rule,
     'esc to cancel                       Gemini 3.8 Flash · low · 1 subagent(s)']), harness: 'antigravity'};
   assert.equal(labelFrameDeterministic(busy).class_name, 'working', 'its own spinner still runs');
+  const sub = status => ({...frame(stopped, ['Count: 1', rule, '>', rule, `  ● Agent(self: File lister) · Gemini 3.8 Flash  ${status}`, rule,
+    '? for shortcuts                       Gemini 3.8 Flash · low · 1 subagent(s)']), harness: 'antigravity'});
+  assert.equal(labelFrameDeterministic(sub('Generating · 58s')).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(sub('Running command · 59s')).class_name, 'working_post_hook');
+  assert.equal(labelFrameDeterministic(sub('Messaged Parent Agent · 1m23s')).class_name, 'idle_ready', 'a sub-agent that has reported back is done');
   assert.equal(labelFrameDeterministic(frame({hook_state: 'working', last_hook: 'PreToolUse'}, ['✽ Embellishing... (56s)', rule, '❯', rule, '  ⏸ manual mode on · esc to interrupt · ↓ to manage', '  ● main', '  ◯ Explore  List files'])).class_name, 'working');
 });
 
