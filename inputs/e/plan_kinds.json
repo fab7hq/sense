@@ -1,0 +1,7 @@
+{
+  "names_plan": "names one plan by its folder or slug and asks for work on it",
+  "continues": "continues or amends one plan's work without naming the plan",
+  "new_plan": "asks for new work that no plan covers",
+  "shares_words": "shares words with a plan but asks for different work that no plan covers",
+  "unrelated": "asks something unrelated to every plan"
+}

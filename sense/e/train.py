@@ -26,7 +26,8 @@ from sense.e.model import AskEmbedder, load_base, save_model, similarity_logit, 
 from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES, pair_loss, rule_documents, rule_rows
 from sense.e.texts import leaf_tokenizer, token_ids
 
-PLAN_FILES = ("plan.jsonl", "generated_plan.jsonl")
+# The owner's plan rows, labelled by the harness, and the teachers' judged ones; rows a local model wrote are not read.
+PLAN_FILES = ("plan.jsonl", "teacher_plan.jsonl")
 NEGATIVES_PER_ASK = 15
 LEARNING_RATE = 3e-5
 

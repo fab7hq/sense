@@ -155,9 +155,10 @@ def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) 
     return rows
 
 
-def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl") -> int:
+def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl", shard: tuple[int, int] = (0, 1)) -> int:
     """Labels the Asks in `asks` (the written ones, or the owner's in the private store) this teacher has not labelled
-    yet in this round, `batch` per call, until none is left or the cap."""
+    yet in this round, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every n-th Ask from the
+    i-th, so n processes can label one file side by side."""
     rules = teacher_rules()
     digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:16]
     sets = PRIVATE / "rule-sets" / f"{digest}.json"
@@ -165,7 +166,7 @@ def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks
     sets.write_text(json.dumps(rules, indent=1, ensure_ascii=False))
     readings = readings_path(teacher, round_)
     done = {r["ask"] for r in read_jsonl(readings)} if readings.exists() else set()
-    todo = [a for a in read_jsonl(asks) if a["id"] not in done]
+    todo = [a for k, a in enumerate(read_jsonl(asks)) if a["id"] not in done and k % shard[1] == shard[0]]
     labelled = 0
     for start in range(0, len(todo), batch):
         part = todo[start : start + batch]
@@ -208,13 +209,14 @@ def main() -> None:
     lb.add_argument("--batch", type=int, default=10)
     lb.add_argument("--round", type=int, default=1)
     lb.add_argument("--asks", type=Path, default=INPUTS / "asks.jsonl")
+    lb.add_argument("--shard", default="0/1", help="i/n: every n-th Ask from the i-th")
     ag = sub.add_parser("agreement")
     ag.add_argument("--round", type=int, default=1)
     args = parser.parse_args()
     if args.cmd == "write":
         print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n, args.round)), "calls": calls_made(args.teacher, args.round)}))
     elif args.cmd == "label":
-        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round, args.asks), "calls": calls_made(args.teacher, args.round)}))
+        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round, args.asks, tuple(map(int, args.shard.split("/")))), "calls": calls_made(args.teacher, args.round)}))
     else:
         print(json.dumps(agreement_report(args.round), indent=1))
 
