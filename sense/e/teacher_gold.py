@@ -89,12 +89,20 @@ def all_readings(ask_ids: set[str], digests: dict[str, str]) -> dict[str, list[d
 def case_splits(cases: list[dict[str, Any]]) -> dict[str, str]:
     """A written case's split follows the call that wrote it, in the order each rule's calls were made: of every six
     calls, the first is test, the second calibration, the rest train. Each rule has its share, and requests one call
-    wrote alike never straddle two splits."""
-    calls: dict[str, list[str]] = {}
+    wrote alike never straddle two splits. The writers take turns, and the first writer alternates from rule to rule
+    of a domain, so every writer has its share of each split."""
+    calls: dict[tuple[str, str], dict[str, list[str]]] = {}
     for c in cases:
-        if c["call"] not in calls.setdefault(c["rule"], []):
-            calls[c["rule"]].append(c["call"])
-    split_of = {call: ("test", "calibration", "train", "train", "train", "train")[i % 6] for cs in calls.values() for i, call in enumerate(cs)}
+        mine = calls.setdefault((c.get("domain", ""), c["rule"]), {}).setdefault(c.get("written_by", ""), [])
+        if c["call"] not in mine:
+            mine.append(c["call"])
+    split_of = {}
+    for (domain, rule), by_writer in calls.items():
+        k = sorted(r for d, r in calls if d == domain).index(rule)
+        writers = sorted(by_writer)
+        writers = writers[k % len(writers):] + writers[:k % len(writers)]
+        turns = [w[i] for i in range(max(map(len, by_writer.values()))) for w in (by_writer[x] for x in writers) if i < len(w)]
+        split_of |= {call: ("test", "calibration", "train", "train", "train", "train")[i % 6] for i, call in enumerate(turns)}
     return {c["id"]: split_of[c["call"]] for c in cases}
 
 

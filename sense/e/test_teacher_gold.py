@@ -56,3 +56,14 @@ def test_cases_split_by_the_call_that_wrote_them_so_each_rule_has_its_share():
     for r in "ab":
         by_call = {c: {got[f"w_{r}{c}{k}"] for k in range(2)} for c in range(7)}
         assert by_call == {0: {"test"}, 1: {"calibration"}, 2: {"train"}, 3: {"train"}, 4: {"train"}, 5: {"train"}, 6: {"test"}}
+
+
+def test_a_rules_calls_take_turns_between_writers_so_each_writer_has_a_share_of_every_split():
+    from sense.e.teacher_gold import case_splits
+    cases = [{"id": f"w_{r}{t}{c}", "domain": "d", "rule": r, "call": f"{r}{t}{c}", "written_by": t}
+             for r in "ab" for t in ("codex", "agy") for c in range(3)]
+    got = case_splits(cases)
+    assert [got[f"w_a{t}{c}"] for t, c in (("agy", 0), ("codex", 0), ("agy", 1), ("codex", 1), ("agy", 2), ("codex", 2))] == \
+        ["test", "calibration", "train", "train", "train", "train"]
+    assert [got[f"w_b{t}{c}"] for t, c in (("codex", 0), ("agy", 0), ("codex", 1), ("agy", 1), ("codex", 2), ("agy", 2))] == \
+        ["test", "calibration", "train", "train", "train", "train"]
