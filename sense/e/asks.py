@@ -155,9 +155,9 @@ def ask_logits_of(model: SenseAskModel, tokenizer: Tokenizer, rows: list[dict[st
 
 
 # The gold Asks: the owner's own, labelled by the harness, then the owner's chosen-route Asks and the Asks the
-# frontier teachers wrote, each labelled by the teachers and judged by the harness (the owner, 2026-11-13). Rows a
-# local model wrote or labelled are not read.
-ASK_FILES = ["ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl"]
+# frontier teachers wrote, as free Asks and as use cases and near misses of each rule, each labelled by the teachers
+# and judged by the harness (the owner, 2026-11-13). Rows a local model wrote or labelled are not read.
+ASK_FILES = ["ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl", "case_ask.jsonl"]
 
 
 def training_rows(labels: Path) -> list[dict[str, Any]]:

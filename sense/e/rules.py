@@ -87,7 +87,7 @@ def taught_rule_documents(packs: Path = TAUGHT_PACKS) -> dict[str, dict[str, str
     return {r["id"]: {"text": rule_text(r["label"], r["when"]), "pack": p["domain"]} for p in read_jsonl(packs) for r in p["rules"]}
 
 
-RULE_FILES = ["rule.jsonl", "teacher_chosen_rule.jsonl", "teacher_rule.jsonl"]
+RULE_FILES = ["rule.jsonl", "teacher_chosen_rule.jsonl", "teacher_rule.jsonl", "case_rule.jsonl"]
 
 
 def rule_rows(labels: Path) -> list[dict[str, Any]]:

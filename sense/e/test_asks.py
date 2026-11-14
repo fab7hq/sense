@@ -97,9 +97,16 @@ def test_head_logits_hold_one_column_per_class_from_one_row_per_question():
 
 
 def test_training_rows_read_the_gold_asks_and_no_row_a_local_model_made(tmp_path: Path):
-    for name in ("ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "llm_ask.jsonl"):
+    for name in ("ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl", "case_ask.jsonl", "chosen_ask.jsonl", "paraphrase_ask.jsonl", "llm_ask.jsonl"):
         (tmp_path / name).write_text(json.dumps(ask_row(0, "train") | {"id": name}) + "\n")
-    assert [r["id"] for r in training_rows(tmp_path)] == ["ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl"]
+    assert [r["id"] for r in training_rows(tmp_path)] == ["ask.jsonl", "teacher_chosen_ask.jsonl", "teacher_ask.jsonl", "case_ask.jsonl"]
+
+
+def test_rule_rows_read_the_gold_rule_rows_with_the_written_cases(tmp_path: Path):
+    from sense.e.rules import rule_rows
+    for name in ("rule.jsonl", "teacher_chosen_rule.jsonl", "teacher_rule.jsonl", "case_rule.jsonl", "llm_rule.jsonl"):
+        (tmp_path / name).write_text(json.dumps({"id": name}) + "\n")
+    assert [r["id"] for r in rule_rows(tmp_path)] == ["rule.jsonl", "teacher_chosen_rule.jsonl", "teacher_rule.jsonl", "case_rule.jsonl"]
 
 
 def test_a_text_is_tokenized_once_however_many_rows_and_epochs_read_it():
