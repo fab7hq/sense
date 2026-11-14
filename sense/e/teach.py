@@ -34,7 +34,8 @@ PRIVATE = Path.home() / ".fab7" / "sense-private" / "e-teach"
 TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
 # Calls each teacher may make per round, as the owner capped them: the pilot, then its relabel with sharper instructions.
 # Later rounds build the full data set with no cap (the owner, 2026-11-13).
-CALL_CAPS = {1: 30, 2: 20}
+# The owner's cap per teacher and round, on all its calls or on each kind of call.
+CALL_CAPS: dict[int, int | dict[str, int]] = {1: 30, 2: 20, 5: {"cases": 220, "label": 1000}}
 # Asks a write call is shown so it writes different ones.
 AVOID = 40
 TIMEOUT_S = 900
@@ -135,9 +136,10 @@ def agreement(a: dict[str, Any], b: dict[str, Any], rule_ids: list[str]) -> dict
             "rules": {r: (r in a["rules"]) == (r in b["rules"]) for r in rule_ids}}
 
 
-def calls_made(teacher: str, round_: int = 1) -> int:
+def calls_made(teacher: str, round_: int = 1, kind: str | None = None) -> int:
     log = PRIVATE / "calls.jsonl"
-    return sum(1 for c in read_jsonl(log) if c["teacher"] == teacher and c.get("round", 1) == round_) if log.exists() else 0
+    return sum(1 for c in read_jsonl(log) if c["teacher"] == teacher and c.get("round", 1) == round_
+               and kind in (None, c.get("kind"))) if log.exists() else 0
 
 
 def readings_path(teacher: str, round_: int = 1) -> Path:
@@ -161,9 +163,11 @@ def now() -> str:
 
 def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, round_: int = 1) -> dict[str, Any]:
     """One call through the teacher's harness, in an empty folder with nothing to read, its answer held to `schema`."""
-    cap = CALL_CAPS.get(round_)
-    if cap is not None and calls_made(teacher, round_) >= cap:
-        raise SystemExit(f"{teacher} has made its {cap} calls of round {round_}: the owner's cap")
+    cap, of = CALL_CAPS.get(round_), None
+    if isinstance(cap, dict):
+        cap, of = cap.get(kind), kind
+    if cap is not None and calls_made(teacher, round_, of) >= cap:
+        raise SystemExit(f"{teacher} has made its {cap} {of + ' ' if of else ''}calls of round {round_}: the owner's cap")
     start = time.time()
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
@@ -230,7 +234,7 @@ def write_examples(teacher: str, domain: str, n: int, chunk: int = 6) -> int:
 
 
 CASES = INPUTS / "cases.jsonl"
-CASE_ROUND = 4
+CASE_ROUND = 5
 
 
 def cases_prompt(domain: str, rule_id: str, rules: dict[str, dict[str, str]], n: int, avoid: list[str] = ()) -> str:

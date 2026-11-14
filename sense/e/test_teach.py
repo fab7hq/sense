@@ -146,3 +146,15 @@ def test_an_ask_is_labelled_again_when_its_rule_set_changed(tmp_path, monkeypatc
     assert T.label("codex", 10, 4, asks) == 1
     sets = [r["rule_set"] for r in T.read_jsonl(T.readings_path("codex", 4))]
     assert len(set(sets)) == 2 and sets[1] == T.rule_set_digest(rules["one"])
+
+
+def test_a_round_can_cap_each_kind_of_call_on_its_own(tmp_path, monkeypatch):
+    import json
+    import pytest
+    import sense.e.teach as T
+    monkeypatch.setattr(T, "PRIVATE", tmp_path)
+    monkeypatch.setattr(T, "CALL_CAPS", {9: {"cases": 1, "label": 2}})
+    (tmp_path / "calls.jsonl").write_text("".join(json.dumps({"teacher": "codex", "round": 9, "kind": k}) + "\n" for k in ("cases", "label")))
+    assert T.calls_made("codex", 9) == 2 and T.calls_made("codex", 9, "label") == 1
+    with pytest.raises(SystemExit, match="1 cases calls of round 9"):
+        T.ask_teacher("codex", "p", {}, "cases", 9)
