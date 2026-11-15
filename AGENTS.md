@@ -1,12 +1,12 @@
 # Sense agent instructions
 
-How a sense-d release is made. Every release follows
+How a Sense release is made. Every release follows
 [`plans/sense-d/spec/pipeline.md`](../plans/sense-d/spec/pipeline.md) as written. Change that file
 before the run, never during it. What each label means is in
 [`labels.md`](../plans/sense-d/spec/labels.md); what a bundle is, in
-[`bundle.md`](../plans/sense-d/spec/bundle.md).
+[`sense-xs.md`](../plans/sense-harden/spec/sense-xs.md).
 
-## The gold set
+## The state gold set
 
 1. **Raw data comes from local models.**
    - HostLab's observation lab (`../hostlab`, `bin/hostlab models e2e`, then `bin/hostlab observe all`)
@@ -15,26 +15,26 @@ before the run, never during it. What each label means is in
      skip what it made (the owner, 2026-11-12). A screen such as a
      question dialog or a goal past its first turn appears only when the model acts as asked.
    - It covers every scenario, including each harness's own interrupt key.
-  - The words each launch types are Sense's input, in `inputs/d/prompts.json`; HostLab reads them
+  - The words each launch types are Sense's input, in `inputs/state/prompts.json`; HostLab reads them
     there, so a retrain sends the same words. New prompts are added, never edited in place.
    - No cloud model makes data.
-2. **The rule labels each frame:** `sense/d/teacher.mjs`.
+2. **The rule labels each frame:** `sense/state/teacher.mjs`.
    - It labels from the hook and the screen's words.
-   - **A label is what the pane shows.** sense-d reads the pane, never the hooks: where the hooks say
+   - **A label is what the pane shows.** Sense reads the pane, never the hooks: where the hooks say
      more than the pane (a Codex turn waiting on its sub-agent behind an idle composer), the pane's
      state is the label. Weft weighs the two, and the hook wins when both have an answer (the owner,
      2026-11-13).
    - `scenario_exact` covers what no hook says, such as a screen after an interrupt.
 3. **Readers read each unique screen text, from the screen alone,** never the hook or the scenario
-   (`python -m sense.d.screen_gold texts`).
-   - **gpt-6-luna** through Codex is the reader that labels (`sense/d/codex_reader.mjs`, in a
+   (`python -m sense.state.screen_gold texts`).
+   - **gpt-6-luna** through Codex is the reader that labels (`sense/state/codex_reader.mjs`, in a
      HostLab sample container, on Codex's ChatGPT sign-in).
    - **Jev** (`review.mjs --reader jev`, paid, with a cost plan and a cap per run) and **the local Qwen**
      (`--reader llm`, free) are read too, and their answers are kept beside the label.
    - A reader counts only after it passes the **blind audit**: 30 texts per harness, labelled by the
      harness, at ≥ 0.90 exact. If none passes, the best one picks the rows to review.
      - On 2026-10-31: gpt-6-luna 0.88, Jev 0.68, Qwen 0.46.
-4. **Triage** (`python -m sense.d.screen_gold triage`):
+4. **Triage** (`python -m sense.state.screen_gold triage`):
    - the rule and the counted reader agree: gold, with 5 % audited;
    - anything else goes to review.
 5. **The harness reviews** by group, then text by text.
@@ -47,19 +47,18 @@ before the run, never during it. What each label means is in
 
 - **Training reads a snapshot, never a live folder**
   ([layout-and-data.md](../plans/sense-harden/spec/layout-and-data.md)).
-  `python -m sense.core.store snapshot d --labels <labels> --dataset <dataset>` copies the inputs
+  `python -m sense.core.store snapshot state --labels <labels> --dataset <dataset>` copies the inputs
   into `~/.fab7/sense-private/snapshots/<model>/<digest>/`. Coverage, training, export and the
   report take its `labels/` folder, and each run is recorded under `runs/<model>/`.
   `python -m sense.core.store verify <snapshot>` checks that nothing changed it.
-- **One command runs a release's steps:** `python -m sense.d.cycle` labels, reads, triages, splits,
-  snapshots, checks coverage, and runs the partial Mac run (300 steps, exported and verified). It
-  stops for review, on a failure, and for the pod. The pod's model comes back with `--from export
-  --snapshot <snapshot> --model <model.pt>`, which exports (its manifest names `trained_from`),
-  verifies and reports. It never publishes or spends.
+- **One command makes the state data:** `python -m sense.state.cycle` labels, reads, triages, splits,
+  snapshots and checks coverage. It stops for review, on a failure, and at the checked snapshot, which
+  training reads. The Ask's data comes from the teachers (`python -m sense.ask.teach`). Neither
+  publishes or spends.
 - **Retention:** `python -m sense.core.store clean` lists what is old and unnamed by a release;
   `--apply` deletes it.
-- **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.d.coverage
-  ~/.fab7/sense-private/labels` counts the held-out rows for each of sense-d's named behaviours (S1–S3) in
+- **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.state.coverage
+  ~/.fab7/sense-private/labels` counts the held-out rows for each of the state's named behaviours (S1–S3) in
   `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class.
   It also needs training frames of every state each harness was observed showing: a floor, since a
   state close to another (a busy screen with one more line) can need many more than a dialog does.
@@ -76,16 +75,17 @@ before the run, never during it. What each label means is in
     - no Grok idle frames.
 
     So five named behaviours could not be shown after the paid run.
-- **a. A partial local run first.** Train on the Mac with `--max-steps 300`, then export and
-  `verify.py`, through the same code path as the real run.
+- **a. A partial local run first.** Train each adapter on the Mac with `--max-steps 300`
+  (`python -m sense.model.train state|ask`), then export and verify, through the same code path as
+  the real run.
   - It must end with zero runtime errors, every failure counted with its cause.
   - It proves the mechanism, not the model.
-  - Then the bundle for the pod is unpacked outside the workspace and run there for 5 steps. Nothing
-    may come from outside it: it carries its practices (`SENSE_PRACTICES`). On 2026-10-31 the pod's
+  - Then the pod's package (`python -m sense.model.pod`) is unpacked outside the workspace and run
+    there for 5 steps. Nothing may come from outside it: it carries its practices (`SENSE_PRACTICES`). On 2026-10-31 the pod's
     first check failed on a practices path that only the workspace had.
 - **b. Then the owner's approval.** Ask with:
   - the local run's outcome;
-  - an estimate (about 25 min on one RTX 4090 Secure Cloud, $0.89/h);
+  - an estimate (0.0.1: about 2h20m on one A40 Secure Cloud, $0.59/h, all three runs together);
   - a cap per run and in total.
 
   Nothing paid runs before the owner's yes.
@@ -94,9 +94,10 @@ before the run, never during it. What each label means is in
   - a 5-step smoke on the pod first, where the CUDA path runs;
   - the full run, the download, then the pod terminated.
 - **Then:**
-  - export, calibrate and `verify.py`;
-  - the report per harness, on texts training never saw and on the screens HostLab qualifications kept;
-  - publishing `fab7hq/sense-d` on the owner's word.
+  - export, calibrate and verify (`python -m sense.model.export`, `python -m sense.model.verify`);
+  - the report (`python -m sense.model.report`), on texts training never saw, beside the previous
+    release;
+  - publishing `fab7hq/sense-xs` on the owner's word.
 
 ## Rules
 

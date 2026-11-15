@@ -1,4 +1,4 @@
-"""ONNX export with int8 weights and float activations, and the session that reads it, shared by sense-d and sense-xs.
+"""ONNX export with int8 weights and float activations, and the session that reads it.
 
 Every scale is fixed at export and the session keeps each weight's dequantization apart from its product, so no
 row's answer depends on another row in its batch.
