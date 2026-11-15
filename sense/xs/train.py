@@ -26,10 +26,9 @@ from sense.core.jsonl import read_jsonl
 from sense.core.normalize import decision_text
 from sense.core.paths import DECISION_BASE
 from sense.d.base import select_device
-from sense.e.asks import ask_targets, batch_loss, head_logits, training_rows
+from sense.e.asks import ask_targets, batch_loss, head_logits, plans_by_ask, training_rows
 from sense.e.rules import CONVENTION_RULE_IDS, PRACTICES, pair_loss, rule_documents, rule_rows, taught_rule_documents
 from sense.e.teach import CASES
-from sense.e.train import plans_by_ask
 from sense.xs.adapter import ALPHA, RANK, add_adapter, save_adapter
 from sense.xs.rows import PLAN_QUESTION, RULE_QUESTION, document_rows
 

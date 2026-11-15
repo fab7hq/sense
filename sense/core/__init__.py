@@ -1,1 +1,1 @@
-"""Shared by sense-d and sense-e."""
+"""Shared by sense-d and sense-xs."""

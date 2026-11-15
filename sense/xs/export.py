@@ -30,9 +30,8 @@ from sense.core.paths import ASK_TOKENIZER, DECISION_BASE, DIST
 from sense.d.export import NORMALIZER, SCREEN_LAST_LINES, base_heads, one_per_class
 from sense.d.export import calibrate as calibrate_state
 from sense.d.export import golden_rows as state_golden_rows
-from sense.e.asks import ASK_HEADS, ASK_QUESTIONS, QUESTION_HEADS, calibrate_ask_heads, training_rows
+from sense.e.asks import ASK_HEADS, ASK_QUESTIONS, QUESTION_HEADS, calibrate_ask_heads, plans_by_ask, training_rows
 from sense.e.rules import CONVENTION_RULES, PRACTICES, rule_documents
-from sense.e.train import plans_by_ask
 from sense.xs.adapter import ExportModel, add_adapter, base_sha256, load_adapter
 from sense.xs.bundle import XsBundle
 from sense.xs.rows import MEMORY, PLAN_QUESTION, RULE_QUESTION, ask_rows, document_rows

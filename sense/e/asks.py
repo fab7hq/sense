@@ -165,6 +165,21 @@ def training_rows(labels: Path) -> list[dict[str, Any]]:
     return [row for name in ASK_FILES if (labels / name).exists() for row in read_jsonl(labels / name)]
 
 
+# The owner's plan rows, labelled by the harness, and the teachers' judged ones; rows a local model wrote are not read.
+PLAN_FILES = ("plan.jsonl", "teacher_plan.jsonl")
+
+
+def plans_by_ask(labels: Path, split: str) -> dict[str, tuple[str, list[tuple[str, bool]]]]:
+    """Each Ask's words and its plan candidates as (text, belongs)."""
+    out: dict[str, tuple[str, list[tuple[str, bool]]]] = {}
+    for name in PLAN_FILES:
+        if (labels / name).exists():
+            for r in read_jsonl(labels / name):
+                if r.get("split") == split:
+                    out.setdefault(r["ask"], (r["text"], []))[1].append((r["candidate"], bool(r["belongs"])))
+    return out
+
+
 def calibrate_ask_heads(logits: dict[str, np.ndarray], rows: list[dict[str, Any]]) -> dict[str, Any]:
     heads: dict[str, Any] = {}
     for head in QUESTION_HEADS:

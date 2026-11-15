@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from sense.core.encoder import LABEL_SMOOTHING, ask_tokenizer, lr_factor, new_ask_model, plain_ids, question_row_ids
-from sense.e.asks import ASK_HEADS, ASK_QUESTIONS, QUESTION_HEADS, ask_targets, derive_result, effect_weights, head_logits, heads_loss, training_rows
+from sense.e.asks import ASK_HEADS, ASK_QUESTIONS, QUESTION_HEADS, ask_targets, derive_result, effect_weights, head_logits, heads_loss, plans_by_ask, training_rows
 
 # A public checkpoint of the decision base's architecture, standing in for the trained base.
 TEST_BASE = "MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33"
@@ -120,3 +120,11 @@ def test_a_text_is_tokenized_once_however_many_rows_and_epochs_read_it():
     tokenizer = CountingTokenizer()
     assert [plain_ids(tokenizer, "the same Ask") for _ in range(5)] == [[12]] * 5
     assert CountingTokenizer.calls == 1
+
+
+def test_plan_candidates_are_grouped_under_their_ask(tmp_path):
+    rows = [{"kind": "plan", "ask": "a1", "text": "continue the parser plan", "candidate": f"{slug}: {slug} plan: steps",
+             "belongs": slug == "parser", "split": "train"} for slug in ("parser", "toile")]
+    (tmp_path / "plan.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert plans_by_ask(tmp_path, "train") == {"a1": ("continue the parser plan", [("parser: parser plan: steps", True),
+                                                                                    ("toile: toile plan: steps", False)])}
