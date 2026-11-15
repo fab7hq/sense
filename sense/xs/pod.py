@@ -22,7 +22,7 @@ RUN_SH = """#!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
 python -c "import torch, sys; v = tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:2]); sys.exit(0 if v >= (2, 5) and torch.cuda.is_available() else 'needs torch 2.5+ with CUDA')"
-pip install -q "transformers==5.19.0" "tokenizers==0.23.3" "safetensors>=0.4.0" sentencepiece protobuf onnx numpy
+pip install -q "transformers==5.19.0" "tokenizers==0.23.3" "safetensors>=0.4.0" sentencepiece protobuf onnx "onnxruntime==1.31.*" numpy
 export PYTHONPATH="$PWD" SENSE_PRACTICES="$PWD/practices"
 mkdir -p out
 nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv -l 30 > out/gpu.log 2>&1 &
