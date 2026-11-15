@@ -57,11 +57,13 @@ def weight_axis(node: onnx.NodeProto) -> int:
     return 0 if node.op_type == "Gemm" and trans_b else 1
 
 
-def export_weight_int8(model: torch.nn.Module, outputs: list[str], out_path: Path) -> None:
+def export_weight_int8(model: torch.nn.Module, outputs: list[str], out_path: Path, float_inputs: frozenset[str] = frozenset(),
+                       defaults: dict[str, np.ndarray] | None = None) -> None:
     """int8 weights with float activations: every scale is fixed at export, so no row's answer depends on another's.
 
     MatMul and Gemm weights are dequantized per output channel before the product; the embedding table is
-    gathered as int8 and its rows dequantized with one scale.
+    gathered as int8 and its rows dequantized with one scale. The parameters named in `float_inputs` (an adapter's)
+    stay float and become graph inputs a run can replace, their initializers the defaults, set from `defaults` when given.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         fp32_onnx = Path(tmpdir) / "model.fp32.onnx"
@@ -69,7 +71,11 @@ def export_weight_int8(model: torch.nn.Module, outputs: list[str], out_path: Pat
         graph_model = onnx.load(str(fp32_onnx))
     graph = graph_model.graph
     inits = {i.name: i for i in graph.initializer}
-    matmul_axes = {n.input[1]: weight_axis(n) for n in graph.node if n.op_type in ("MatMul", "Gemm") and n.input[1] in inits}
+    missing = sorted(float_inputs - set(inits))
+    if missing:
+        raise ValueError(f"the export folded away {len(missing)} adapter tensors, such as {missing[0]}")
+    matmul_axes = {n.input[1]: weight_axis(n) for n in graph.node
+                   if n.op_type in ("MatMul", "Gemm") and n.input[1] in inits and n.input[1] not in float_inputs}
     tables = {n.input[0] for n in graph.node if n.op_type == "Gather" and n.input[0] in inits}
 
     added: list[onnx.TensorProto] = []
@@ -98,6 +104,12 @@ def export_weight_int8(model: torch.nn.Module, outputs: list[str], out_path: Pat
     graph.initializer.extend(added)
     del graph.node[:]
     graph.node.extend(nodes)
+    for name in sorted(float_inputs):
+        init = inits[name]
+        if defaults and name in defaults:
+            value = np.ascontiguousarray(defaults[name], dtype=np.float32).reshape(tuple(init.dims))
+            init.CopyFrom(onnx.numpy_helper.from_array(value, name))
+        graph.input.append(onnx.helper.make_tensor_value_info(name, init.data_type, list(init.dims)))
     onnx.checker.check_model(graph_model)
     onnx.save(graph_model, str(out_path))
 

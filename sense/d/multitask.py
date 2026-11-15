@@ -93,12 +93,12 @@ def fit_jobs(
 
 def train_model(
     model: torch.nn.Module, by_job: dict[str, list[Any]], repeats: dict[str, int], tokenizer: Tokenizer, device: torch.device,
-    epochs: int, seed: int, max_steps: int | None = None, log_every: int = 50,
+    epochs: int, seed: int, max_steps: int | None = None, log_every: int = 50, lr: float = 5e-5,
 ) -> torch.nn.Module:
     """Trains `model` on every job; stops after `max_steps` when given, on the full run's schedule.
     Every `log_every` steps it prints a progress line: the step, the mean loss, rows a second and the full run's ETA."""
     rng = random.Random(seed)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=5e-5)
+    optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr)
     plans = [epoch_batches(by_job, repeats, rng) for _ in range(epochs)]
     total_steps = sum(len(p) for p in plans)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: lr_factor(step, total_steps))
