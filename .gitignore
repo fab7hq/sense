@@ -4,7 +4,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .DS_Store
-# Each model's data, checkpoints and exports stay on this machine.
-*/dataset/
-*/checkpoints/
-*/dist/
+# Sense's data, its base and its bundles stay on this machine (spec/data.md §4).
+.trained-data/

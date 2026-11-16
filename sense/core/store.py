@@ -1,5 +1,5 @@
-"""The private store (plans/sense-harden/spec/layout-and-data.md §3): raw data kept once, snapshots named
-by what they hold, and runs that name their snapshot and commit.
+"""The data store, `.trained-data/` (plans/sense-harden/spec/data.md §4): snapshots named by what they hold, and
+runs that name their snapshot and commit.
 
     python -m sense.core.store snapshot <model> --labels <dir> --dataset <dir> [--files a.jsonl …]
     python -m sense.core.store verify <snapshot-dir>
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from sense.core import paths
 
-STORE = Path(os.environ.get("SENSE_STORE", Path.home() / ".fab7/sense-private"))
+STORE = paths.DATA
 
 
 def _dir(path: Path) -> Path:

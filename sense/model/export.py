@@ -5,7 +5,7 @@ Each head is calibrated on the int8 graph with its adapter, on calibration rows 
 HostLab screens and entries, made-up replies, made-up Asks, fab7's rules, a made-up user rule and made-up plans, never
 the owner's own rows.
 
-    python -m sense.model.export <state.pt> <ask.pt> --state-labels <labels> --ask-labels <labels> --out <dir>
+    python -m sense.model.export <state.pt> <ask.pt> --state-labels <labels> --ask-labels <labels> [--out <dir>]
         [--state-run <run dir>] [--ask-run <run dir>] [--version 0.0.1]
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from sense.core.encoder import ask_tokenizer, new_ask_model
 from sense.core.jsonl import read_jsonl
 from sense.core.normalize import (DECISION_TEXT_REPLACEMENTS, decision_candidate_text, decision_chosen_text, decision_text)
 from sense.core.onnx_int8 import export_weight_int8, sha256_file
-from sense.core.paths import ASK_TOKENIZER, DECISION_BASE, DIST
+from sense.core.paths import ASK_TOKENIZER, BUNDLES, DECISION_BASE
 from sense.model.state import NORMALIZER, SCREEN_LAST_LINES, base_heads, one_per_class
 from sense.model.state import calibrate as calibrate_state
 from sense.model.state import golden_rows as state_golden_rows
@@ -43,7 +43,6 @@ ADAPTERS = ("state", "ask")
 PLAN_MARGIN = 0.15
 # Calibration Asks read through the int8 graph: for the class heads, and for the rules (each Ask with its ~60 candidates).
 HEAD_CALIBRATION_ASKS, RULE_CALIBRATION_ASKS = 1000, 300
-OUT_DIR = DIST / "sense-xs"
 
 GOLDEN_ASKS = ["Add a retry to the order client so a dropped connection does not lose a fill.",
                "Plan how we evaluate the new ranking model before it ships.",
@@ -244,11 +243,12 @@ def main() -> None:
     parser.add_argument("--ask-labels", type=Path, required=True)
     parser.add_argument("--state-run", type=Path, default=None, help="The store's run folder of the state adapter")
     parser.add_argument("--ask-run", type=Path, default=None)
-    parser.add_argument("--out", type=Path, default=OUT_DIR)
+    parser.add_argument("--out", type=Path, help="Default: .trained-data/bundles/sense-xs-<version>")
     parser.add_argument("--version", default="0.0.1")
     args = parser.parse_args()
     trained_from = {n: lineage(r) for n, r in (("state", args.state_run), ("ask", args.ask_run)) if r}
-    result = export_bundle(args.state, args.ask, args.state_labels, args.ask_labels, args.out, args.version, trained_from)
+    out = args.out or BUNDLES / f"sense-xs-{args.version}"
+    result = export_bundle(args.state, args.ask, args.state_labels, args.ask_labels, out, args.version, trained_from)
     print(json.dumps(result, indent=1), flush=True)
 
 

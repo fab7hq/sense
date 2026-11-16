@@ -16,11 +16,11 @@ class Fake:
 
 
 def setup(tmp_path, pending=0):
-    labels = tmp_path / "store" / "labels"
+    labels = tmp_path / "store" / "state" / "labels"
     labels.mkdir(parents=True)
     (labels / "screen_pending.jsonl").write_text("".join(json.dumps({"text_sha256": str(i)}) + "\n" for i in range(pending)))
-    (tmp_path / "store" / "screen-gold").mkdir()
-    (tmp_path / "store" / "screen-gold" / "screen_texts.jsonl").write_text("{}\n")
+    (tmp_path / "store" / "state" / "gold").mkdir()
+    (tmp_path / "store" / "state" / "gold" / "screen_texts.jsonl").write_text("{}\n")
     snap = tmp_path / "store" / "snapshots" / "state" / "abc"
     out = {"snapshot": json.dumps({"snapshot": str(snap), "inputs": 3}), "coverage": json.dumps({"checks": 5, "short": []})}
     return cycle.Context(store=tmp_path / "store", hostlab=tmp_path / "hostlab", observed=tmp_path / "observed", commit="c1"), out
@@ -84,7 +84,7 @@ def test_each_step_is_logged_with_its_outcome(tmp_path):
 
 def test_the_codex_readers_answers_go_to_its_container_and_come_back(tmp_path):
     ctx, out = setup(tmp_path, pending=1)
-    readings = tmp_path / "store" / "screen-gold" / "readings"
+    readings = tmp_path / "store" / "state" / "gold" / "readings"
     readings.mkdir()
     (readings / "teacher_codex.jsonl").write_text('{"old": 1}\n')
 

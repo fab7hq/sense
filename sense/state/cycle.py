@@ -44,11 +44,15 @@ class Context:
 
     @property
     def labels(self) -> Path:
-        return self.store / "labels"
+        return self.store / "state" / "labels"
 
     @property
     def gold(self) -> Path:
-        return self.store / "screen-gold"
+        return self.store / "state" / "gold"
+
+    @property
+    def dataset(self) -> Path:
+        return self.store / "state" / "dataset"
 
 
 @dataclass
@@ -125,15 +129,15 @@ def _snap_labels(ctx: Context) -> str:
 
 
 STEPS = [
-    Step("label", lambda c: ["node", "sense/state/teacher.mjs", str(c.observed), "sense/dataset"]),
-    Step("texts", lambda c: [PY, "-m", "sense.state.screen_gold", "texts", "sense/dataset", str(c.gold / "screen_texts.jsonl")]),
+    Step("label", lambda c: ["node", "sense/state/teacher.mjs", str(c.observed), str(c.dataset)]),
+    Step("texts", lambda c: [PY, "-m", "sense.state.screen_gold", "texts", str(c.dataset), str(c.gold / "screen_texts.jsonl")]),
     Step("read", _stage, _unstage, _clear),
     Step("read-local", lambda c: ["node", "sense/state/review.mjs", str(c.gold / "screen_texts.jsonl"), str(c.gold / "readings"), "--reader", "llm"]),
-    Step("triage", lambda c: [PY, "-m", "sense.state.screen_gold", "triage", "sense/dataset", str(c.gold / "readings"), str(c.gold / "triage"),
+    Step("triage", lambda c: [PY, "-m", "sense.state.screen_gold", "triage", str(c.dataset), str(c.gold / "readings"), str(c.gold / "triage"),
                               "--labels", str(c.labels)]),
     Step("turn-end-split", lambda c: [PY, "-m", "sense.state.turn_end_split", str(c.labels / "turn_end.jsonl")]),
     Step("screen-split", lambda c: [PY, "-m", "sense.state.screen_split", str(c.labels)]),
-    Step("snapshot", lambda c: [PY, "-m", "sense.core.store", "snapshot", "state", "--labels", str(c.labels), "--dataset", "sense/dataset"], _snapshot),
+    Step("snapshot", lambda c: [PY, "-m", "sense.core.store", "snapshot", "state", "--labels", str(c.labels), "--dataset", str(c.dataset)], _snapshot),
     Step("coverage", lambda c: [PY, "-m", "sense.state.coverage", _snap_labels(c)], stop="train"),
 ]
 

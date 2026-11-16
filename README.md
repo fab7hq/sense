@@ -66,12 +66,13 @@ sense/
 ├── core/       shared: label schema, normalize, the model's rows, calibrate, the private store
 ├── state/      harness state: HostLab's screen teacher, readers, gold, splits, coverage
 ├── ask/        the Ask: its questions, rule packs, the teachers, gold, plan pairs
-├── model/      sense-xs: base, adapters, training, export, the runtime reader, verify, report, the pod
+├── model/      sense-xs: base, adapters, training, export, the runtime reader, verify, report, the pod and Runpod
 └── fixtures/   sample frames and transcripts
 ~~~
 
-`dataset/`, `checkpoints/` and `dist/` are git-ignored, and `uv run pytest`
-fails if a private row is found in the repository.
+All data (the base, labelled rows, the teachers' readings, snapshots, runs
+and bundles) lives in `.trained-data/`, git-ignored and owner-only, and
+`uv run pytest` fails if a private row is found in a tracked file.
 
 ```sh
 npm test                                                         # labelling tools
@@ -79,7 +80,7 @@ uv run pytest                                                    # everything el
 uv run python -m sense.state.cycle                               # the state data, to a checked snapshot
 uv run python -m sense.model.train state|ask <labels> --save <adapter.pt> --out <scores.json>
 uv run python -m sense.model.pod <state snapshot> <ask snapshot> --out <zip>   # the whole training, for one GPU pod
-uv run python -m sense.model.export <state.pt> <ask.pt> --state-labels <labels> --ask-labels <labels> --out <dir>
+uv run python -m sense.model.export <state.pt> <ask.pt> --state-labels <labels> --ask-labels <labels>   # to .trained-data/bundles/
 uv run python -m sense.model.verify <dir>
 uv run python -m sense.model.report <dir> --state-labels <labels> --ask-labels <labels> --out <report.json>
 ```

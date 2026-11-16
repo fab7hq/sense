@@ -10,6 +10,11 @@ def test_no_owner_row_is_under_the_repository():
     assert find_owner_rows(REPO) == []
 
 
+def test_git_ignores_the_data():
+    import subprocess
+    assert subprocess.run(["git", "check-ignore", "-q", ".trained-data/state/labels/turn_end.jsonl"], cwd=REPO).returncode == 0
+
+
 def test_a_planted_owner_row_is_found(tmp_path):
     (tmp_path / "dataset").mkdir()
     (tmp_path / "dataset" / "templates.jsonl").write_text(json.dumps({"kind": "ask", "source": "template"}) + "\n")

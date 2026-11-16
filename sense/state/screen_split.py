@@ -24,7 +24,8 @@ from sense.model.state_cases import FRESH_SCENARIOS, harness_gaps, newest_versio
 from sense.state.screen_gold import hostlab_screens
 from sense.core.jsonl import read_jsonl
 from sense.core import splits
-from sense.core.store import STORE, dataset_dir
+from sense.core.paths import STATE_LABELS, STATE_SPLITS
+from sense.core.store import dataset_dir
 from sense.model.multitask import scenario_split_bucket
 from sense.core.normalize import decision_screen_text
 
@@ -75,10 +76,10 @@ def held_out_cells(rows: list[dict[str, Any]], gaps: dict[str, list[str]], need:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("labels", type=Path, nargs="?", default=Path.home() / ".fab7/sense-private/labels")
+    parser.add_argument("labels", type=Path, nargs="?", default=STATE_LABELS)
     args = parser.parse_args()
     rows = hostlab_screens(read_jsonl(dataset_dir(args.labels) / "labeled_surface.jsonl"))
-    record = STORE / "splits" / "d" / "screen.jsonl"
+    record = STATE_SPLITS / "screen.jsonl"
     known = splits.read(record)
     moved = held_out_cells(rows, harness_gaps(), known=known)
     new = {sid: "test" if sid in moved else scenario_split_bucket(sid) for sid in {r["scenario_id"] for r in rows} - set(known)}

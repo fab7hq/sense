@@ -19,13 +19,14 @@ from pathlib import Path
 from typing import Any
 
 from sense.core import splits
+from sense.core.paths import ASK_SPLITS
 from sense.core.jsonl import read_jsonl
 from sense.ask.teach import INPUTS, PRIVATE, TEACHERS, append, ask_teacher, now, packs
 from sense.ask.teacher_gold import LABELS, judged_items
 
 WORKSPACES, PLAN_ASKS = INPUTS / "workspaces.jsonl", INPUTS / "plan_asks.jsonl"
 READINGS = PRIVATE / "plan-readings"
-SPLITS = Path.home() / ".fab7" / "sense-private" / "splits" / "e" / "teacher_workspaces.jsonl"
+SPLITS = ASK_SPLITS / "teacher_workspaces.jsonl"
 NONE = "none"
 PARAGRAPH_CHARS = 300
 ROUND = 3

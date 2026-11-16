@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from sense.core import splits
-from sense.core.store import STORE
+from sense.core.paths import STATE_SPLITS
 from sense.state.coverage import MIN
 from sense.model.state_cases import approve_reply
 
@@ -46,7 +46,7 @@ def main() -> None:
     parser.add_argument("labels", type=Path)
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.labels.read_text(encoding="utf-8").splitlines() if line.strip()]
-    out = assign_splits(rows, record=STORE / "splits" / "d" / "turn_end.jsonl")
+    out = assign_splits(rows, record=STATE_SPLITS / "turn_end.jsonl")
     args.labels.write_text("".join(json.dumps(r) + "\n" for r in out), encoding="utf-8")
     os.chmod(args.labels, 0o600)
     counts: dict[str, int] = defaultdict(int)

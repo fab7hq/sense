@@ -3,7 +3,7 @@ of plans/sense-harden/spec/cases.md needs, on every harness, and the training fr
 observed showing, counted without a model. It passes only when no count falls short of its minimum; a shortfall
 is fixed with data, never with a lower minimum.
 
-    python -m sense.state.coverage ~/.fab7/sense-private/labels
+    python -m sense.state.coverage <snapshot>/labels
 """
 from __future__ import annotations
 

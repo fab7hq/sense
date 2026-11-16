@@ -1,11 +1,12 @@
-"""The owner's labels stay outside the repository: this finds any owner row inside a tree."""
+"""The owner's labels stay out of what git tracks: this finds any owner row in a tree, `.trained-data/` (git-ignored,
+the data's own place) aside."""
 
 import json
 from pathlib import Path
 
 # A `harness` row labels the owner's own text, so it is private too.
 OWNER_SOURCES = {"owner", "owner_edit", "harness"}
-SKIPPED_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
+SKIPPED_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", ".trained-data"}
 
 
 def _rows(path: Path):

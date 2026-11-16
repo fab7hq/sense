@@ -1,7 +1,7 @@
 """Splits that hold across releases (plans/sense-harden/spec/layout-and-data.md §4).
 
 A unit (a scenario cell, a transcript, a workspace, an Ask) gets its split once, the first time it is
-seen, and keeps it. The record is `~/.fab7/sense-private/splits/<model>.jsonl`, append-only: one line per
+seen, and keeps it. The record is `.trained-data/<adapter>/splits/<job>.jsonl`, append-only: one line per
 unit with its split and why. New units fill test first while the caller says test is short, then
 calibration up to its share of all rows, then train; they are taken in the order of their digest.
 """

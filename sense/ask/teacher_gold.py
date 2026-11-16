@@ -14,12 +14,13 @@ from typing import Any
 
 from sense.core import splits
 from sense.core.jsonl import read_jsonl
+from sense.core.paths import ASK_LABELS, ASK_SPLITS
 from sense.ask.asks import derive_result
 from sense.ask.teach import CASES, INPUTS, PRIVATE, TEACHERS, rule_set_digest, teacher_rules
 
 JUDGED = PRIVATE / "judged.jsonl"
-LABELS = Path.home() / ".fab7" / "sense-private" / "labels"
-SPLITS = Path.home() / ".fab7" / "sense-private" / "splits" / "e" / "teacher_asks.jsonl"
+LABELS = ASK_LABELS
+SPLITS = ASK_SPLITS / "teacher_asks.jsonl"
 # Each source of Asks: where its words are, where its gold goes, and its rows' `source`. A written Ask gets its split
 # here; the owner's chosen-route Asks keep the split they already have.
 SOURCES = {

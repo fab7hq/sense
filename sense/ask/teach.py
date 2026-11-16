@@ -2,7 +2,7 @@
 label them (the owner, 2026-11-12). Codex runs `gpt-6.1-terra`, Antigravity `gemini-4-hydrogen-medium`.
 
 What is sent is Sense's input: the instructions in `inputs/ask/` and the written Asks in `inputs/ask/asks.jsonl`.
-What comes back stays private: each teacher's labels in `~/.fab7/sense-private/e-teach/readings/`, and every call in
+What comes back stays private: each teacher's labels in `.trained-data/ask/teach/readings/`, and every call in
 `calls.jsonl`, which holds each teacher to its cap. The practices are fab7's packs, read in place; the rules the
 convention decides are not asked about.
 
@@ -26,11 +26,12 @@ from pathlib import Path
 from typing import Any
 
 from sense.core.jsonl import read_jsonl
+from sense.core.paths import ASK_TEACH
 from sense.ask.asks import ASK_HEADS
 from sense.ask.rules import CONVENTION_RULE_IDS, PRACTICES, TAUGHT_PACKS
 
 INPUTS = Path(__file__).resolve().parents[2] / "inputs" / "ask"
-PRIVATE = Path.home() / ".fab7" / "sense-private" / "e-teach"
+PRIVATE = ASK_TEACH
 TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
 # Calls each teacher may make per round, as the owner capped them: the pilot, then its relabel with sharper instructions.
 # Later rounds build the full data set with no cap (the owner, 2026-11-13).

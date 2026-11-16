@@ -38,7 +38,7 @@ before the run, never during it. What each label means is in
    - the rule and the counted reader agree: gold, with 5 % audited;
    - anything else goes to review.
 5. **The harness reviews** by group, then text by text.
-   - Each decision is appended to `~/.fab7/sense-private/labels/checked_screen.jsonl` with its reason
+   - Each decision is appended to `.trained-data/state/labels/checked_screen.jsonl` with its reason
      (`sense.core.decisions.record`); a later decision supersedes, nothing is rewritten.
    - A pattern that repeats is fixed in `teacher.mjs`, and everything is labelled again.
    - Texts not yet checked (`screen_pending.jsonl`) stay out of training.
@@ -48,8 +48,8 @@ before the run, never during it. What each label means is in
 - **Training reads a snapshot, never a live folder**
   ([layout-and-data.md](../plans/sense-harden/spec/layout-and-data.md)).
   `python -m sense.core.store snapshot state --labels <labels> --dataset <dataset>` copies the inputs
-  into `~/.fab7/sense-private/snapshots/<model>/<digest>/`. Coverage, training, export and the
-  report take its `labels/` folder, and each run is recorded under `runs/<model>/`.
+  into `.trained-data/snapshots/<adapter>/<digest>/`. Coverage, training, export and the
+  report take its `labels/` folder, and each run is recorded under `.trained-data/runs/<adapter>/`.
   `python -m sense.core.store verify <snapshot>` checks that nothing changed it.
 - **One command makes the state data:** `python -m sense.state.cycle` labels, reads, triages, splits,
   snapshots and checks coverage. It stops for review, on a failure, and at the checked snapshot, which
@@ -58,7 +58,7 @@ before the run, never during it. What each label means is in
 - **Retention:** `python -m sense.core.store clean` lists what is old and unnamed by a release;
   `--apply` deletes it.
 - **0. Coverage before training** (the owner, 2026-11-11). `python -m sense.state.coverage
-  ~/.fab7/sense-private/labels` counts the held-out rows for each of the state's named behaviours (S1–S3) in
+  <snapshot>/labels` counts the held-out rows for each of the state's named behaviours (S1–S3) in
   `plans/sense-harden/spec/cases.md`, and for each job on each harness, per class.
   It also needs training frames of every state each harness was observed showing: a floor, since a
   state close to another (a busy screen with one more line) can need many more than a dialog does.
@@ -101,6 +101,8 @@ before the run, never during it. What each label means is in
 
 ## Rules
 
-- The owner's own rows live in `~/.fab7/sense-private/` (0700), never in this repository.
+- **All code is in this repository; all data is in `.trained-data/`** (git-ignored, 0700, files 0600;
+  [data.md](../plans/sense-harden/spec/data.md)). The owner's own rows live there and are never committed;
+  `uv run pytest` fails if one is in a tracked file. Nothing about Sense lives in `~/.fab7/`.
 - Never print or copy a key. Keys are in the workspace's `.env`.
 - Commits capture the change only: no signature, no co-author.

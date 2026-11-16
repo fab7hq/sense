@@ -23,6 +23,7 @@ from typing import Any
 
 from sense.core import decisions
 from sense.core.jsonl import read_jsonl, write_jsonl
+from sense.core.paths import STATE_LABELS
 from sense.core.normalize import decision_screen_text
 from sense.core.triage import UNSURE_BELOW
 from sense.state.jobs import screen_digest
@@ -162,7 +163,7 @@ def main() -> None:
     g.add_argument("readings", type=Path)
     g.add_argument("out", type=Path)
     g.add_argument("--counted", default=",".join(COUNTED), help="The readers the triage counts, as the readers' audit qualified them")
-    g.add_argument("--labels", type=Path, default=Path.home() / ".fab7/sense-private/labels",
+    g.add_argument("--labels", type=Path, default=STATE_LABELS,
                    help="The private labels folder: checked_screen.jsonl in, screen_pending.jsonl out")
     args = parser.parse_args()
     rows = read_jsonl(args.dataset / "labeled_surface.jsonl")
