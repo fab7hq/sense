@@ -14,7 +14,7 @@ from typing import Any
 from sense.core import fixtures, paths
 from sense.core.jsonl import read_jsonl
 from sense.ask.rules import CONVENTION_RULE_IDS, PRACTICES, rule_documents, taught_rule_documents
-from sense.ask.teach import rule_set_digest, teacher_rules
+from sense.ask.teach import teacher_rules
 from sense.model.build import sha
 
 CHOSEN = re.compile(r"^Chosen route: (?P<route>\w+)\.\s*(?:Chosen plan: (?P<plan>.*?)\.\s+)?")
@@ -53,6 +53,13 @@ def judged() -> dict[tuple[str, str], str]:
     return out
 
 
+def rule_sets() -> dict[str, dict[str, dict[str, str]]]:
+    """The rules each reading was given, by its rule set's digest."""
+    import json
+    folder = paths.ASK_TEACH / "rule-sets"
+    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")} if folder.exists() else {}
+
+
 def teachers_of(reads: dict[str, dict[str, Any]]) -> list[str]:
     return sorted(r["teacher"] for r in reads.values())
 
@@ -69,7 +76,8 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
               "plan": L / "plan.jsonl", "cases": D / "cases.jsonl", "workspaces": D / "workspaces.jsonl", "plan_asks": D / "plan_asks.jsonl",
               "judged": paths.ASK_TEACH / "judged.jsonl"}
     docs = rule_documents(PRACTICES) | taught_rule_documents()
-    current = {domain: rule_set_digest(teacher_rules(domain=domain)) for domain in {d["pack"] for d in docs.values()}}
+    now = {d: teacher_rules(domain=d) for d in {doc["pack"] for doc in docs.values()}}
+    given = rule_sets()
     cases = {c["id"]: c for c in read_jsonl(inputs["cases"])}
     reads, judgements = readings(), judged()
     label_fixture = fixtures.fixture_digest("ask", "label")
@@ -117,7 +125,6 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             "route_ambiguous": bool(r["route_ambiguous"]), "chosen_route": route, "chosen_plan": plan, "pack": "owner", "ask": r["id"]})
 
     text_of = {r["id"]: r["text"] for r in read_jsonl(inputs["case_ask"])}
-    stale = 0
     for r in read_jsonl(inputs["case_rule"]):
         rule = r["rule"]
         if rule in CONVENTION_RULE_IDS:
@@ -134,8 +141,11 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
         ticks = {name: rule in set(x.get("rules", [])) for name, x in both.items()}
         rule_set = next(iter(both.values()), {}).get("rule_set", "unknown")
         pack = docs[rule]["pack"]
-        if rule_set != current.get(cases[r["ask"]]["domain"]):
-            stale += 1
+        then = given.get(rule_set, {}).get(rule)
+        current_rule = now.get(cases[r["ask"]]["domain"], {}).get(rule)
+        if then and current_rule and (then.get("when"), then.get("text")) != (current_rule.get("when"), current_rule.get("text")):
+            drop["rules: reworded since its teachers read it (relabel)"] += 1
+            continue
         if len(ticks) == 2 and len(set(ticks.values())) == 1:
             decided = "unanimous"
         else:
@@ -145,7 +155,6 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             "writer": cases[r["ask"]]["written_by"], "labelled_by": teachers_of(both) or ["teachers"], "raw": unit,
             "fixture": f"legacy:{label_fixture}", "ask": r["ask"], "rule": rule, "relevant": bool(r["relevant"]), "decided_by": decided,
             "pack": pack, "rule_set": rule_set})
-    drop["rules: read against an older rule set (kept, flagged)"] += stale
 
     workspaces = {w["id"]: w for w in read_jsonl(inputs["workspaces"])}
     plan_writer = {a["id"]: a for a in read_jsonl(inputs["plan_asks"])}
