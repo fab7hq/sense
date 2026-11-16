@@ -5,7 +5,7 @@ Each head is calibrated on the int8 graph with its adapter, on calibration rows 
 HostLab screens and entries, made-up replies, made-up Asks, fab7's rules, a made-up user rule and made-up plans, never
 the owner's own rows.
 
-    python -m sense.model.export <state.pt> <ask.pt> --state-labels <labels> --ask-labels <labels> [--out <dir>]
+    python -m sense.model.export <state.pt> <ask.pt> --state-snapshot <snapshot> --ask-snapshot <snapshot> [--out <dir>]
         [--state-run <run dir>] [--ask-run <run dir>] [--version 0.0.1]
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ from sense.core.paths import ASK_TOKENIZER, BUNDLES, DECISION_BASE
 from sense.model.state import NORMALIZER, SCREEN_LAST_LINES, base_heads, one_per_class
 from sense.model.state import calibrate as calibrate_state
 from sense.model.state import golden_rows as state_golden_rows
-from sense.ask.asks import ASK_HEADS, ASK_QUESTIONS, QUESTION_HEADS, calibrate_ask_heads, plans_by_ask, training_rows
+from sense.ask.asks import ASK_HEADS, ASK_QUESTIONS, QUESTION_HEADS, calibrate_ask_heads
 from sense.ask.rules import CONVENTION_RULES, PRACTICES, rule_documents
 from sense.model.adapter import ExportModel, add_adapter, base_sha256, load_adapter
 from sense.model.bundle import XsBundle
@@ -128,10 +128,10 @@ def sample(rows: list[Any], n: int, key=lambda r: r["id"]) -> list[Any]:
     return random.Random(0).sample(sorted(rows, key=key), min(n, len(rows)))
 
 
-def calibrate_ask(bundle: XsBundle, labels: Path) -> dict[str, dict[str, Any]]:
+def calibrate_ask(bundle: XsBundle, snapshot: Path) -> dict[str, dict[str, Any]]:
     """The class heads on calibration Asks; the rule and plan heads' temperature and the p at or above which they hold."""
     from sense.model.train import AskData
-    data = AskData(labels)
+    data = AskData(snapshot)
     out: dict[str, dict[str, Any]] = {}
     asks = sample(data.asks["calibration"], HEAD_CALIBRATION_ASKS)
     if asks:
@@ -195,11 +195,11 @@ def ask_golden_rows(bundle: XsBundle) -> list[dict[str, Any]]:
     return rows
 
 
-def export_bundle(state_ckpt: Path, ask_ckpt: Path, state_labels: Path, ask_labels: Path, out_dir: Path, version: str = "0.0.1",
+def export_bundle(state_ckpt: Path, ask_ckpt: Path, state_snapshot: Path, ask_snapshot: Path, out_dir: Path, version: str = "0.0.1",
                   trained_from: dict[str, dict[str, Any]] | None = None, state_calibration: dict[str, list[Any]] | None = None,
                   frames: list[dict[str, Any]] | None = None, entries: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    from sense.core.store import dataset_dir
-    from sense.model.multitask import FAMILIES, load_jobs, unseen_in_training
+    from sense.core.paths import DATASET
+    from sense.model.multitask import FAMILIES, load_jobs
     out_dir.mkdir(parents=True, exist_ok=True)
     models, ckpts = {}, {}
     for name, path in (("state", state_ckpt), ("ask", ask_ckpt)):
@@ -214,19 +214,17 @@ def export_bundle(state_ckpt: Path, ask_ckpt: Path, state_labels: Path, ask_labe
     write_manifest(out_dir, manifest(version, out_dir, heads, lineage, base))
 
     if state_calibration is None:
-        tok = ask_tokenizer()
-        state_calibration, _ = unseen_in_training(load_jobs(state_labels, FAMILIES["all"], "calibration", tok),
-                                                  load_jobs(state_labels, FAMILIES["all"], "train", tok))
+        state_calibration = load_jobs(state_snapshot, FAMILIES["all"], "calibration")
     bundle = XsBundle(out_dir)
-    fitted = {"state": calibrate_state(bundle.view("state"), state_calibration), "ask": calibrate_ask(bundle, ask_labels)}
+    fitted = {"state": calibrate_state(bundle.view("state"), state_calibration), "ask": calibrate_ask(bundle, ask_snapshot)}
     heads = {a: [{**h, **fitted[a].get(h["name"], {})} for h in heads[a]] for a in ADAPTERS}
     write_manifest(out_dir, manifest(version, out_dir, heads, lineage, base))
 
     bundle = XsBundle(out_dir)
     if frames is None or entries is None:
-        dataset = dataset_dir(state_labels)
-        frames = [r["frame"] for r in one_per_class(read_jsonl(dataset / "labeled_surface.jsonl"))]
-        entries = one_per_class(read_jsonl(dataset / "labeled_conversation.jsonl"))
+        # Golden rows need the raw frames the normalizer reads; HostLab's, never the owner's.
+        frames = [r["frame"] for r in one_per_class([r for r in read_jsonl(DATASET / "labeled_surface.jsonl") if r["label_source"] != "contrastive_synthetic"])]
+        entries = one_per_class([r for r in read_jsonl(DATASET / "labeled_conversation.jsonl") if r["label_source"] != "contrastive_synthetic"])
     golden = [{"adapter": "state", **r} for r in state_golden_rows(bundle.view("state"), frames, entries)] + ask_golden_rows(bundle)
     (out_dir / GOLDEN_FILE).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in golden), encoding="utf-8")
     return {"out": str(out_dir), "golden_rows": len(golden), "adapter_tensors": len(graph["tensors"]), "calibration": fitted,
@@ -239,8 +237,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("state", type=Path, help="The state adapter, as sense.model.train saves it")
     parser.add_argument("ask", type=Path, help="The ask adapter")
-    parser.add_argument("--state-labels", type=Path, required=True)
-    parser.add_argument("--ask-labels", type=Path, required=True)
+    parser.add_argument("--state-snapshot", type=Path, required=True)
+    parser.add_argument("--ask-snapshot", type=Path, required=True)
     parser.add_argument("--state-run", type=Path, default=None, help="The store's run folder of the state adapter")
     parser.add_argument("--ask-run", type=Path, default=None)
     parser.add_argument("--out", type=Path, help="Default: .trained-data/bundles/sense-xs-<version>")
@@ -248,7 +246,7 @@ def main() -> None:
     args = parser.parse_args()
     trained_from = {n: lineage(r) for n, r in (("state", args.state_run), ("ask", args.ask_run)) if r}
     out = args.out or BUNDLES / f"sense-xs-{args.version}"
-    result = export_bundle(args.state, args.ask, args.state_labels, args.ask_labels, out, args.version, trained_from)
+    result = export_bundle(args.state, args.ask, args.state_snapshot, args.ask_snapshot, out, args.version, trained_from)
     print(json.dumps(result, indent=1), flush=True)
 
 

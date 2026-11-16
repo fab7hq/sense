@@ -79,21 +79,23 @@ def built(tmp_path_factory):
             if isinstance(m, LoRALinear):
                 m.B.normal_(0, 0.02)
     ask = save_adapter(ask_model, tmp / "ask.pt", "ask", RANK, ALPHA, DECISION_BASE, {})
-    labels = tmp / "labels"
-    labels.mkdir()
+    snap = tmp / "snapshot"
+    (snap / "rows").mkdir(parents=True)
     rules = sorted(r for r in rule_documents(PRACTICES) if r not in CONVENTION_RULE_IDS)[:6]
-    asks = [{"id": f"a{i}", "text": t, "task": task, "effects": eff, "route": route, "route_ambiguous": False, "split": "calibration"}
-            for i, (t, task, eff, route) in enumerate(ASKS)]
-    write_jsonl(labels / "case_ask.jsonl", asks)
-    write_jsonl(labels / "case_rule.jsonl", [{"ask": a["id"], "rule": r, "relevant": (i + j) % 3 == 0, "split": "calibration"}
-                                             for i, a in enumerate(asks) for j, r in enumerate(rules)])
-    write_jsonl(labels / "plan.jsonl", [{"ask": a["id"], "text": a["text"], "candidate": f"plan-{j}: Plan {j}: about {a['text']}",
-                                         "belongs": j == i % 3, "split": "calibration"} for i, a in enumerate(asks) for j in range(3)])
+    heads = [{"ask": f"a{i}", "text": t, "task": task, "effects": eff, "route": route, "route_ambiguous": False, "chosen_route": None,
+              "chosen_plan": None, "source": "written", "pack": "software-development", "split": "calibration"}
+             for i, (t, task, eff, route) in enumerate(ASKS)]
+    write_jsonl(snap / "rows" / "heads.jsonl", heads)
+    write_jsonl(snap / "rows" / "rules.jsonl", [{"ask": a["ask"], "rule": r, "relevant": (i + j) % 3 == 0, "split": "calibration"}
+                                                for i, a in enumerate(heads) for j, r in enumerate(rules)])
+    write_jsonl(snap / "rows" / "plan.jsonl", [{"ask": a["ask"], "text": a["text"], "split": "calibration", "plan": f"plan-{i % 3}",
+                                                "candidates": [{"slug": f"plan-{j}", "text": f"plan-{j}: Plan {j}: about {a['text']}"} for j in range(3)]}
+                                               for i, a in enumerate(heads)])
     frames = one_per_class(read_jsonl(DECISION_DATASET / "labeled_surface.jsonl"))
     entries = one_per_class(read_jsonl(DECISION_DATASET / "labeled_conversation.jsonl"))
     calibration = {"surface": screen_examples(frames), "conversation": entry_examples(entries, ask_tokenizer()), "turn_end": turn_end_examples(REPLIES)}
     out = tmp / "bundle"
-    result = export_bundle(state, ask, labels, labels, out, state_calibration=calibration, frames=[r["frame"] for r in frames], entries=entries)
+    result = export_bundle(state, ask, snap, snap, out, state_calibration=calibration, frames=[r["frame"] for r in frames], entries=entries)
     return out, result
 
 

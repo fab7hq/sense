@@ -28,8 +28,8 @@ from sense.core import decisions
 from sense.core.encoder import ask_tokenizer, lr_factor, new_ask_model, padded, save_ask_model
 from sense.core.jsonl import read_jsonl
 from sense.core.paths import DECISION_BASE
-from sense.core.store import dataset_dir
-from sense.state.jobs import choice_loss, entry_examples, example_rows, screen_examples, screens_with_checked_labels, turn_end_examples
+from sense.state.jobs import (CONVERSATION_QUESTIONS, SURFACE_QUESTIONS, TURN_END_QUESTIONS, choice_example, choice_loss, example_rows,
+                              noul_example)
 from sense.model.base import select_device
 
 # Examples a step takes from each job: a screen is 7 rows, an entry 5, a reply 1.
@@ -208,27 +208,48 @@ def pending_screens(labels: Path) -> set[str]:
     return {r["text_sha256"] for r in read_jsonl(path)} if path.exists() else set()
 
 
-def load_jobs(labels: Path, jobs: list[str], split: str, tokenizer: Tokenizer) -> dict[str, list[Any]]:
-    """Each job's examples of one split (`train`, `calibration` or `test`)."""
+ROW_JOBS = {"surface": "screen", "conversation": "entry", "turn_end": "turn_end"}
+
+
+def snapshot_rows(snapshot: Path, job: str, split: str | None = None) -> list[dict[str, Any]]:
+    """A built snapshot's rows of one model job (`sense.model.build`), of one split or all."""
+    path = snapshot / "rows" / f"{ROW_JOBS.get(job, job)}.jsonl"
+    rows = read_jsonl(path) if path.exists() else []
+    return [r for r in rows if split is None or r["split"] == split]
+
+
+def unique_texts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each text once: a screen seen in many launches is one example, in training and in the scores."""
+    seen, out = set(), []
+    for r in rows:
+        if r["text"] not in seen:
+            seen.add(r["text"])
+            out.append(r)
+    return out
+
+
+def screen_meta(r: dict[str, Any]) -> dict[str, Any]:
+    return {"harness": r["harness"], "version": r["harness_version"], "scenario": r["scenario"], "launch": r["unit"], "ms": r["at_ms"], "step": r["step"]}
+
+
+def load_jobs(snapshot: Path, jobs: list[str], split: str, tokenizer: Tokenizer | None = None, unique: bool = True) -> dict[str, list[Any]]:
+    """Each job's examples of one split (`train`, `calibration` or `test`) from a built snapshot."""
     by_job: dict[str, list[Any]] = {}
-    bucket = {"train": "train", "calibration": "cal", "test": "test"}[split]
-    bucket_of = scenario_buckets(labels)
-    in_split = lambda rows: [r for r in rows if r["split"] == split]
-    if "surface" in jobs:
-        rows, _ = screens_with_checked_labels(read_jsonl(dataset_dir(labels) / "labeled_surface.jsonl"), checked_screens(labels), pending_screens(labels))
-        by_job["surface"] = screen_examples([r for r in rows if bucket_of(r["scenario_id"]) == bucket])
-    if "conversation" in jobs:
-        rows = read_jsonl(dataset_dir(labels) / "labeled_conversation.jsonl")
-        by_job["conversation"] = entry_examples([r for r in rows if bucket_of(r["scenario_id"]) == bucket], tokenizer)
-    if "turn_end" in jobs:
-        files = [labels / "turn_end.jsonl", labels / "generated_turn_end.jsonl"]
-        by_job["turn_end"] = turn_end_examples(in_split([r for f in files if f.exists() for r in read_jsonl(f)]))
+    for job in jobs:
+        rows = snapshot_rows(snapshot, job, split)
+        rows = unique_texts(rows) if unique else rows
+        if job == "surface":
+            by_job[job] = [{**choice_example("surface", r["text"], SURFACE_QUESTIONS, r["label"]), "meta": screen_meta(r)} for r in rows]
+        elif job == "conversation":
+            by_job[job] = [choice_example("conversation", r["text"], CONVERSATION_QUESTIONS, r["label"]) for r in rows]
+        elif job == "turn_end":
+            by_job[job] = [{**noul_example("turn_end", r["text"], TURN_END_QUESTIONS, r["asks"]), "harness": r["harness"]} for r in rows]
     return by_job
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train the state jobs on one decision model and score each")
-    parser.add_argument("labels", type=Path, help="The private labels folder")
+    parser.add_argument("snapshot", type=Path, help="A built snapshot (python -m sense.model.build state)")
     parser.add_argument("--family", choices=sorted(FAMILIES), default="all")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--epochs", type=int, default=3)
@@ -240,8 +261,8 @@ def main() -> None:
 
     started = time.perf_counter()
     device, tokenizer = select_device(), ask_tokenizer()
-    train = load_jobs(args.labels, FAMILIES["all"], "train", tokenizer)
-    calibration, seen = unseen_in_training(load_jobs(args.labels, FAMILIES["all"], "calibration", tokenizer), train)
+    train = load_jobs(args.snapshot, FAMILIES["all"], "train", tokenizer)
+    calibration, seen = unseen_in_training(load_jobs(args.snapshot, FAMILIES["all"], "calibration", tokenizer), train)
     empty = missing_jobs(train, FAMILIES["all"]) + [f"{job} (calibration)" for job in missing_jobs(calibration, FAMILIES["all"])]
     if empty:
         raise SystemExit(f"no rows for: {', '.join(empty)}")

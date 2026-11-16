@@ -103,14 +103,16 @@ def test_training_can_stop_early_and_reports_its_progress(capsys):
     assert all(l["loss"] > 0 and l["rows_per_second"] > 0 and l["eta_seconds"] >= 0 for l in lines)
 
 
-def test_turn_ends_train_from_their_label_file_and_the_generated_one_beside_it(tmp_path):
-    from sense.core.encoder import ask_tokenizer
+def test_jobs_read_a_built_snapshot_each_text_once(tmp_path):
     from sense.model.multitask import load_jobs
-    row = {"kind": "turn_end", "harness": "codex", "text": "Approve?", "split": "train"}
-    (tmp_path / "turn_end.jsonl").write_text(json.dumps({**row, "id": "t", "asks": True}) + "\n")
-    (tmp_path / "generated_turn_end.jsonl").write_text(json.dumps({**row, "id": "g", "asks": False}) + "\n")
-    by_job = load_jobs(tmp_path, ["turn_end"], "train", ask_tokenizer())
-    assert list(by_job) == ["turn_end"] and sorted(e["label"] for e in by_job["turn_end"]) == [0.0, 1.0]
+    (tmp_path / "rows").mkdir()
+    reply = {"harness": "codex", "split": "train"}
+    (tmp_path / "rows" / "turn_end.jsonl").write_text("".join(json.dumps({**reply, **r}) + "\n" for r in (
+        {"text": "Approve?", "asks": True}, {"text": "Done.", "asks": False}, {"text": "Done.", "asks": False},
+        {"text": "Held out.", "asks": False, "split": "test"})))
+    by_job = load_jobs(tmp_path, ["turn_end"], "train")
+    assert sorted(e["label"] for e in by_job["turn_end"]) == [0.0, 1.0]
+    assert len(load_jobs(tmp_path, ["turn_end"], "train", unique=False)["turn_end"]) == 3
 
 
 def test_a_cell_the_labels_move_to_test_is_test_and_the_rest_keep_their_hash_split(tmp_path):

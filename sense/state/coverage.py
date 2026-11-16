@@ -3,7 +3,7 @@ of plans/sense-harden/spec/cases.md needs, on every harness, and the training fr
 observed showing, counted without a model. It passes only when no count falls short of its minimum; a shortfall
 is fixed with data, never with a lower minimum.
 
-    python -m sense.state.coverage <snapshot>/labels
+    python -m sense.state.coverage <snapshot>
 """
 from __future__ import annotations
 
@@ -14,12 +14,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from sense.model.state_cases import FRESH_SCENARIOS, approve_reply, HARNESS_FILES, harness_gaps, held_out, newest_version, observed
-from sense.core.encoder import ask_tokenizer
-from sense.core.jsonl import read_jsonl
+from sense.model.state_cases import FRESH_SCENARIOS, approve_reply, HARNESS_FILES, harness_gaps, newest_version, observed
 from sense.state.jobs import SURFACE_CLASSES
-from sense.core.store import dataset_dir
-from sense.model.multitask import FAMILIES, load_jobs, scenario_buckets, unseen_in_training
+from sense.model.multitask import FAMILIES, load_jobs, snapshot_rows, unique_texts
 
 # Each minimum is the held-out rows one check needs; a new named behaviour or harness gets its minimum here.
 MIN = {
@@ -66,27 +63,23 @@ def shortfalls(counted: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [c for c in counted if c["have"] < c["need"]]
 
 
-def held_out_rows(labels: Path) -> dict[str, Any]:
-    """The test split as the report scores it: the same loaders, less the texts training also has; no model."""
-    tokenizer = ask_tokenizer()
-    train = load_jobs(labels, FAMILIES["all"], "train", tokenizer)
-    test, _ = unseen_in_training(load_jobs(labels, FAMILIES["all"], "test", tokenizer), train)
-    entries = read_jsonl(dataset_dir(labels) / "labeled_conversation.jsonl")
-    bucket_of = scenario_buckets(labels)
+def held_out_rows(snapshot: Path) -> dict[str, Any]:
+    """A built snapshot's rows as the report scores them, each text once (counts are of unique real texts); no model."""
+    test, train = load_jobs(snapshot, FAMILIES["all"], "test"), load_jobs(snapshot, ["surface"], "train")
     return {
         "screens": [{**e["meta"], "truth": SURFACE_CLASSES[e["answer"]]} for e in test["surface"]],
         "train_screens": [{**e["meta"], "truth": SURFACE_CLASSES[e["answer"]]} for e in train["surface"]],
-        "entries": [e for e in entries if bucket_of(e["scenario_id"]) == "test"],
-        "turn_ends": held_out(labels, "turn_end"),
+        "entries": unique_texts(snapshot_rows(snapshot, "conversation", "test")),
+        "turn_ends": [{"text": r["text"], "asks": r["asks"], "harness": r["harness"]} for r in unique_texts(snapshot_rows(snapshot, "turn_end", "test"))],
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("labels", type=Path)
+    parser.add_argument("snapshot", type=Path, help="A built snapshot (python -m sense.model.build state)")
     args = parser.parse_args()
     harnesses = sorted(p.stem for p in HARNESS_FILES.glob("*.toml"))
-    counted = checks(**held_out_rows(args.labels), harnesses=harnesses, gaps=harness_gaps())
+    counted = checks(**held_out_rows(args.snapshot), harnesses=harnesses, gaps=harness_gaps())
     short = shortfalls(counted)
     print(json.dumps({"checks": len(counted), "short": short}, indent=2))
     sys.exit(1 if short else 0)

@@ -22,7 +22,7 @@ def setup(tmp_path, pending=0):
     (tmp_path / "store" / "state" / "gold").mkdir()
     (tmp_path / "store" / "state" / "gold" / "screen_texts.jsonl").write_text("{}\n")
     snap = tmp_path / "store" / "snapshots" / "state" / "abc"
-    out = {"snapshot": json.dumps({"snapshot": str(snap), "inputs": 3}), "coverage": json.dumps({"checks": 5, "short": []})}
+    out = {"build": json.dumps({"snapshot": str(snap), "rows": {}}), "coverage": json.dumps({"checks": 5, "short": []})}
     return cycle.Context(store=tmp_path / "store", hostlab=tmp_path / "hostlab", observed=tmp_path / "observed", commit="c1"), out
 
 
@@ -70,8 +70,8 @@ def test_coverage_reads_the_snapshot_it_made(tmp_path):
         return 0, out.get(step, "")
 
     cycle.run_cycle(ctx, spy)
-    assert seen["snapshot"][3:5] == ["snapshot", "state"]
-    assert str(tmp_path / "store" / "snapshots" / "state" / "abc" / "labels") in seen["coverage"]
+    assert seen["build"][1:] == ["-m", "sense.model.build", "state"]
+    assert seen["coverage"][-1] == str(tmp_path / "store" / "snapshots" / "state" / "abc")
 
 
 def test_each_step_is_logged_with_its_outcome(tmp_path):

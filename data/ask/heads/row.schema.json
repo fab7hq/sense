@@ -20,7 +20,8 @@
   "route_ambiguous",
   "chosen_route",
   "chosen_plan",
-  "pack"
+  "pack",
+  "ask"
  ],
  "properties": {
   "id": {
@@ -146,6 +147,10 @@
    ]
   },
   "pack": {
+   "type": "string",
+   "minLength": 1
+  },
+  "ask": {
    "type": "string",
    "minLength": 1
   }

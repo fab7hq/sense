@@ -171,7 +171,7 @@ def state_report(bundle: Any, by_job: dict[str, list[Any]]) -> dict[str, Any]:
     heads = bundle.heads
     screen, entry = by_job["surface"][0]["text"], by_job["conversation"][0]["text"]
     reply = decision_reply_text(next((r["text"] for r in by_job.get("turn_end_rows", [])), "Done."))
-    screens = screen_rows(bundle, by_job["surface"])
+    screens = screen_rows(bundle, by_job.get("surface_frames", by_job["surface"]))
     return {
         "version": bundle.manifest["version"],
         "S1_screens": screen_suite(screens, harness_gaps()),

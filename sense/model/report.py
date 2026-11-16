@@ -3,7 +3,7 @@ on held-out rows, beside an earlier bundle read on the same rows. The suites and
 S1–S3 for `state`; S4–S6 for `ask`, with each pack's within-pack MAP, the owner's chosen Asks, the held-out taught
 packs and the counts replay. Aggregates are recorded, never barred; a named behaviour holds or does not.
 
-    python -m sense.model.report <bundle> --state-labels <labels> --ask-labels <labels> --out <report.json>
+    python -m sense.model.report <bundle> --state-snapshot <snapshot> --ask-snapshot <snapshot> --out <report.json>
         [--reference <an earlier bundle>] [--owner-rules <teacher_chosen_rule.jsonl>]
         [--taught-asks <asks.jsonl> --taught-readings <dir>]
 """
@@ -22,8 +22,7 @@ import numpy as np
 from sense.core.encoder import ask_tokenizer
 from sense.core.jsonl import read_jsonl
 from sense.model.state import sigmoid, softmax
-from sense.model.state_cases import held_out, latency_ms, rate, state_report
-from sense.ask.asks import PLAN_FILES
+from sense.model.state_cases import latency_ms, rate, state_report
 from sense.ask.rules import CONVENTION_RULE_IDS, PRACTICES, convention_rules, rule_documents, taught_rule_documents
 from sense.model.bundle import XsBundle
 from sense.model.rows import ask_rows, document_rows, memory_term
@@ -244,17 +243,11 @@ def bm25_pick(query: str, documents: list[str]) -> int | None:
     return int(order[0]) if s[order[0]] > 0 and (len(s) == 1 or s[order[0]] > s[order[1]]) else None
 
 
-def plan_cases(labels: Path) -> list[dict[str, Any]]:
+def plan_cases(snapshot: Path) -> list[dict[str, Any]]:
     """Each test Ask with the plan list its workspace had, its case kind and where it came from."""
-    cases: dict[str, dict[str, Any]] = {}
-    for name in PLAN_FILES:
-        if (labels / name).exists():
-            for r in read_jsonl(labels / name):
-                if r.get("split") == "test":
-                    c = cases.setdefault(r["ask"], {"text": r["text"], "case": r.get("case"), "source": name, "candidates": [], "belongs": []})
-                    c["candidates"].append(r["candidate"])
-                    c["belongs"].append(bool(r["belongs"]))
-    return list(cases.values())
+    path = snapshot / "rows" / "plan.jsonl"
+    return [{"text": r["text"], "case": r["case"], "source": r["source"], "candidates": [c["text"] for c in r["candidates"]],
+             "belongs": [c["slug"] == r["plan"] for c in r["candidates"]]} for r in (read_jsonl(path) if path.exists() else []) if r["split"] == "test"]
 
 
 def outcome(chosen: int | None, case: dict[str, Any]) -> str:
@@ -270,7 +263,7 @@ def plan_suite(reader: Any, cases: list[dict[str, Any]]) -> dict[str, Any]:
     rows = [{"case": c["case"], "plans": len(c["candidates"]), "source": c["source"], "outcome": outcome(p, c), "pick": p,
              "bm25": outcome(bm25_pick(c["text"], c["candidates"]), c)} for c, p in zip(cases, picks)]
     by = lambda key: {k: dict(Counter(r["outcome"] for r in rows if r[key] == k)) for k in sorted({r[key] for r in rows})}
-    owner_none = [r for r in rows if r["source"] == "plan.jsonl" and r["case"] in NONE_KINDS]
+    owner_none = [r for r in rows if r["source"] == "owner" and r["case"] in NONE_KINDS]
     no_default = rate(sum(r["pick"] is None for r in owner_none), len(owner_none))
     named = [r for r in rows if r["case"] == "names_plan"]
     return {"by_case": by("case"), "by_plans": by("plans"), "by_source": by("source"), "named": {
@@ -298,27 +291,27 @@ def ask_latency(bundle: XsBundle, data: AskData, cases: list[dict[str, Any]]) ->
     return {name: {"rows": len(rows), **latency_ms(view, rows)} for name, rows in calls.items()}
 
 
-def state_part(bundle: XsBundle, labels: Path, reference: XsBundle | None) -> dict[str, Any]:
-    from sense.model.multitask import FAMILIES, load_jobs, unseen_in_training
-    tok = ask_tokenizer()
-    train = load_jobs(labels, FAMILIES["all"], "train", tok)
-    test, seen = unseen_in_training(load_jobs(labels, FAMILIES["all"], "test", tok), train)
-    test["turn_end_rows"] = held_out(labels, "turn_end")
-    out = {"bundle": state_report(bundle.view("state"), test), "test_seen_in_training": seen}
+def state_part(bundle: XsBundle, snapshot: Path, reference: XsBundle | None) -> dict[str, Any]:
+    """Aggregates over unique texts; S1 and S2 over every frame of a launch, in order."""
+    from sense.model.multitask import FAMILIES, load_jobs, snapshot_rows
+    test = load_jobs(snapshot, FAMILIES["all"], "test")
+    test["surface_frames"] = load_jobs(snapshot, ["surface"], "test", unique=False)["surface"]
+    test["turn_end_rows"] = [{"text": r["text"], "asks": r["asks"], "harness": r["harness"]} for r in snapshot_rows(snapshot, "turn_end", "test")]
+    out = {"bundle": state_report(bundle.view("state"), test)}
     if reference:
         out["reference"] = state_report(reference.view("state"), test)
     return out
 
 
-def ask_part(bundle: XsBundle, labels: Path, reference: XsBundle | None, owner_rules: Path | None,
+def ask_part(bundle: XsBundle, snapshot: Path, reference: XsBundle | None, owner_rules: Path | None,
              taught: tuple[Path, Path] | None) -> dict[str, Any]:
-    data = AskData(labels)
+    data = AskData(snapshot)
     readers = [AskReader(bundle, data.docs)] + ([AskReader(reference, data.docs)] if reference else [])
     sample = data.sample("test", TEST_SAMPLE)
     owner = [a for a in data.asks["test"] if a.get("source") == "owner"]
     asks = [{**a, "line": "written cases"} for a in sample] + [{**a, "line": "owner"} for a in owner]
     groups = owner_groups(owner, read_jsonl(owner_rules), data.docs) if owner_rules else []
-    cases = plan_cases(labels)
+    cases = plan_cases(snapshot)
     out: dict[str, Any] = {"asks": {"written_test_sample": len(sample), "owner_test": len(owner), "plan_test": len(cases)}}
     conventions = {}
     for reader in readers:
@@ -350,8 +343,8 @@ def ask_part(bundle: XsBundle, labels: Path, reference: XsBundle | None, owner_r
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("bundle_dir", type=Path)
-    parser.add_argument("--state-labels", type=Path, required=True)
-    parser.add_argument("--ask-labels", type=Path, required=True)
+    parser.add_argument("--state-snapshot", type=Path, required=True)
+    parser.add_argument("--ask-snapshot", type=Path, required=True)
     parser.add_argument("--reference", type=Path, help="An earlier bundle, read on the same rows")
     parser.add_argument("--owner-rules", type=Path)
     parser.add_argument("--taught-asks", type=Path)
@@ -362,8 +355,8 @@ def main() -> None:
     reference = XsBundle(args.reference) if args.reference else None
     taught = (args.taught_asks, args.taught_readings) if args.taught_asks and args.taught_readings else None
     report = {"version": bundle.manifest["version"],
-              "state": state_part(bundle, args.state_labels, reference),
-              "ask": ask_part(bundle, args.ask_labels, reference, args.owner_rules, taught)}
+              "state": state_part(bundle, args.state_snapshot, reference),
+              "ask": ask_part(bundle, args.ask_snapshot, reference, args.owner_rules, taught)}
     args.out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(f"report: {args.out}")
 

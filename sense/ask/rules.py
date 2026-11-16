@@ -48,11 +48,14 @@ def proposal_scores(rules: list[str], pair_probs: np.ndarray, decided: set[str])
     return np.array([float(rule in decided) if rule in CONVENTION_RULE_IDS else float(p) for rule, p in zip(rules, pair_probs)])
 
 
-def pair_loss(logits: list[torch.Tensor], relevant: list[torch.Tensor]) -> torch.Tensor:
-    """Binary cross-entropy over every pair plus a softmax over each intent's candidates, 0.5 each."""
-    bce = F.binary_cross_entropy_with_logits(torch.cat(logits), torch.cat(relevant))
+def pair_loss(logits: list[torch.Tensor], relevant: list[torch.Tensor], weights: list[torch.Tensor] | None = None) -> torch.Tensor:
+    """Binary cross-entropy over every pair plus a softmax over each intent's candidates, 0.5 each. `weights` (per pair)
+    let each rule's positives weigh the same, however often the rule applies."""
+    w = torch.cat(weights) if weights else None
+    bce = F.binary_cross_entropy_with_logits(torch.cat(logits), torch.cat(relevant), weight=w)
+    targets = [r * wt for r, wt in zip(relevant, weights)] if weights else relevant
     softmax = [
-        -(r / r.sum() * torch.log_softmax(l, dim=0)).sum() for l, r in zip(logits, relevant) if r.sum() > 0
+        -(t / t.sum() * torch.log_softmax(l, dim=0)).sum() for l, t in zip(logits, targets) if t.sum() > 0
     ]
     if not softmax:
         return 0.5 * bce

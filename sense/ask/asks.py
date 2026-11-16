@@ -18,6 +18,8 @@ from sense.core.encoder import LABEL_SMOOTHING, SenseAskModel, padded, question_
 from sense.core.jsonl import read_jsonl
 
 
+IGNORE = -100
+
 ASK_HEADS: dict[str, tuple[str, list[str]]] = {
     "ask_task": (
         "noul",
@@ -97,7 +99,8 @@ def ask_targets(rows: list[dict[str, Any]], head: str) -> torch.Tensor:
     kind, classes = ASK_HEADS[head]
     field = LABEL_FIELD[head]
     if kind == "choice":
-        return torch.tensor([classes.index(r[field]) for r in rows])
+        # A route the person chose is in the Ask's text: its answer would be copied, not read, so it is not a target.
+        return torch.tensor([IGNORE if head == "ask_route" and r.get("chosen_route") else classes.index(r[field]) for r in rows])
     return torch.tensor([[float(c in r[field]) for c in classes] for r in rows])
 
 
@@ -127,7 +130,8 @@ def heads_loss(logits: dict[str, torch.Tensor], targets: dict[str, torch.Tensor]
     loss = torch.zeros((), device=next(iter(logits.values())).device)
     for head in QUESTION_HEADS:
         if ASK_HEADS[head][0] == "choice":
-            loss = loss + F.cross_entropy(logits[head], targets[head], label_smoothing=LABEL_SMOOTHING)
+            if (targets[head] != IGNORE).any():
+                loss = loss + F.cross_entropy(logits[head], targets[head], label_smoothing=LABEL_SMOOTHING, ignore_index=IGNORE)
         elif head == "ask_effects":
             pos_weight = effect_weights().to(logits[head].device)
             loss = loss + F.binary_cross_entropy_with_logits(logits[head], targets[head], pos_weight=pos_weight)
@@ -186,7 +190,8 @@ def calibrate_ask_heads(logits: dict[str, np.ndarray], rows: list[dict[str, Any]
         kind, classes = ASK_HEADS[head]
         y = ask_targets(rows, head).numpy()
         if kind == "choice":
-            heads[head] = {"temperature": fit_temperature(logits[head], y)}
+            read = y != IGNORE
+            heads[head] = {"temperature": fit_temperature(logits[head][read], y[read])}
             continue
         t = fit_sigmoid_temperature(logits[head], y)
         p = sigmoid(logits[head] / t)
@@ -196,8 +201,9 @@ def calibrate_ask_heads(logits: dict[str, np.ndarray], rows: list[dict[str, Any]
         ]
         heads[head] = {"temperature": t, "thresholds": [round(x, 4) for x in thresholds]}
 
-    route = logits["ask_route"] / heads["ask_route"]["temperature"]
+    read = np.array([not r.get("chosen_route") for r in rows])
+    route = logits["ask_route"][read] / heads["ask_route"]["temperature"]
     top = torch.softmax(torch.from_numpy(route), dim=-1).max(dim=-1).values.numpy()
-    ambiguous = np.array([bool(r.get("route_ambiguous")) for r in rows])
+    ambiguous = np.array([bool(r.get("route_ambiguous")) for r, ok in zip(rows, read) if ok])
     heads["ask_route"]["unsure_below"] = round(unsure_below(top, ambiguous), 4)
     return heads

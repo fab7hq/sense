@@ -124,10 +124,6 @@ def _snapshot(ctx: Context, out: str) -> None:
     ctx.snap = Path(json.loads(out.strip().splitlines()[-1])["snapshot"])
 
 
-def _snap_labels(ctx: Context) -> str:
-    return str(ctx.snap / "labels")
-
-
 STEPS = [
     Step("label", lambda c: ["node", "sense/state/teacher.mjs", str(c.observed), str(c.dataset)]),
     Step("texts", lambda c: [PY, "-m", "sense.state.screen_gold", "texts", str(c.dataset), str(c.gold / "screen_texts.jsonl")]),
@@ -137,8 +133,8 @@ STEPS = [
                               "--labels", str(c.labels)]),
     Step("turn-end-split", lambda c: [PY, "-m", "sense.state.turn_end_split", str(c.labels / "turn_end.jsonl")]),
     Step("screen-split", lambda c: [PY, "-m", "sense.state.screen_split", str(c.labels)]),
-    Step("snapshot", lambda c: [PY, "-m", "sense.core.store", "snapshot", "state", "--labels", str(c.labels), "--dataset", str(c.dataset)], _snapshot),
-    Step("coverage", lambda c: [PY, "-m", "sense.state.coverage", _snap_labels(c)], stop="train"),
+    Step("build", lambda c: [PY, "-m", "sense.model.build", "state"], _snapshot),
+    Step("coverage", lambda c: [PY, "-m", "sense.state.coverage", str(c.snap)], stop="train"),
 ]
 
 
@@ -190,7 +186,7 @@ def main() -> None:
     parser.add_argument("--snapshot", type=Path, default=None, help="With --from after snapshot: the snapshot the stopped cycle made")
     args = parser.parse_args()
     names = [s.name for s in STEPS]
-    if args.start and names.index(args.start) > names.index("snapshot") and not args.snapshot:
+    if args.start and names.index(args.start) > names.index("build") and not args.snapshot:
         parser.error(f"--from {args.start} needs --snapshot: the snapshot the stopped cycle made")
     ctx = Context(store=store.STORE, hostlab=args.hostlab, observed=SENSE.parent / "hostlab" / "runs", commit=store.head_commit())
     if args.snapshot:

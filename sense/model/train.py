@@ -6,7 +6,9 @@ job on the same schedule, the reference the adapter's gate compares against (ADR
   negatives), and 8 plan Asks with their candidates. After each epoch it scores a fixed sample of calibration Asks
   and keeps the best epoch.
 
-    python -m sense.model.train state|ask <labels> --save <adapter.pt> --out <scores.json> [--full] [--epochs N] [--max-steps N]
+    python -m sense.model.train state|ask <snapshot> --save <adapter.pt> --out <scores.json> [--full] [--epochs N] [--max-steps N]
+
+The snapshot is a build (`python -m sense.model.build state|ask`): every row in its job's contract.
 """
 from __future__ import annotations
 
@@ -23,12 +25,11 @@ import torch
 
 from sense.core.encoder import ask_tokenizer, lr_factor, new_ask_model, padded, save_ask_model
 from sense.core.jsonl import read_jsonl
-from sense.core.normalize import decision_text
+from sense.core.normalize import decision_chosen_text, decision_text
 from sense.core.paths import DECISION_BASE
 from sense.model.base import select_device
-from sense.ask.asks import ask_targets, batch_loss, head_logits, plans_by_ask, training_rows
-from sense.ask.rules import CONVENTION_RULE_IDS, PRACTICES, pair_loss, rule_documents, rule_rows, taught_rule_documents
-from sense.ask.teach import CASES
+from sense.ask.asks import ask_targets, batch_loss, head_logits
+from sense.ask.rules import PRACTICES, pair_loss, rule_documents, taught_rule_documents
 from sense.model.adapter import ALPHA, RANK, add_adapter, save_adapter
 from sense.model.rows import PLAN_QUESTION, RULE_QUESTION, document_rows
 
@@ -45,42 +46,63 @@ def new_model(full: bool, base: str) -> torch.nn.Module:
     return model if full else add_adapter(model, RANK, ALPHA)
 
 
-def train_state(labels: Path, model: torch.nn.Module, device: torch.device, epochs: int, seed: int, max_steps: int | None,
+def train_state(snapshot: Path, model: torch.nn.Module, device: torch.device, epochs: int, seed: int, max_steps: int | None,
                 lr: float) -> tuple[torch.nn.Module, dict[str, Any]]:
     from sense.model.multitask import FAMILIES, load_jobs, repeats_for, score_jobs, train_model, unseen_in_training
     tok = ask_tokenizer()
-    train = load_jobs(labels, FAMILIES["all"], "train", tok)
-    calibration, _ = unseen_in_training(load_jobs(labels, FAMILIES["all"], "calibration", tok), train)
-    test, _ = unseen_in_training(load_jobs(labels, FAMILIES["all"], "test", tok), train)
+    train = load_jobs(snapshot, FAMILIES["all"], "train", tok)
+    calibration, _ = unseen_in_training(load_jobs(snapshot, FAMILIES["all"], "calibration", tok), train)
+    test, _ = unseen_in_training(load_jobs(snapshot, FAMILIES["all"], "test", tok), train)
     model = train_model(model.to(device), train, repeats_for(train), tok, device, epochs, seed, max_steps, lr=lr)
     return model, {"calibration": score_jobs(model, tok, calibration, device), "test": score_jobs(model, tok, test, device),
                    "test_scored": {job: len(items) for job, items in test.items()},
                    "train_examples": {job: len(items) for job, items in train.items()}}
 
 
-class AskData:
-    """The `ask` adapter's rows: gold Asks, each one's candidate rules (fab7's packs and the taught ones, without the
-    convention's rules), and plan Asks with their candidates."""
+def model_text(row: dict[str, Any]) -> str:
+    """What the model reads of an Ask: the person's words, behind the route and plan they chose when they chose one."""
+    if row.get("chosen_route") or row.get("chosen_plan"):
+        return decision_chosen_text(row["text"], row.get("chosen_route"), row.get("chosen_plan"))
+    return decision_text(row["text"])
 
-    def __init__(self, labels: Path) -> None:
+
+class AskData:
+    """The `ask` adapter's rows from a built snapshot: the Asks for the heads, each Ask's candidate rules (the
+    convention's rules are never among them), and the plan Asks with their candidates. A route the person chose is
+    read in the text but never trained or scored as the route head's answer."""
+
+    def __init__(self, snapshot: Path) -> None:
+        rows = lambda job: read_jsonl(snapshot / "rows" / f"{job}.jsonl") if (snapshot / "rows" / f"{job}.jsonl").exists() else []
         self.docs = rule_documents(PRACTICES) | taught_rule_documents()
-        self.domain = {c["id"]: c["domain"] for c in read_jsonl(CASES)} if CASES.exists() else {}
-        # The heads read an Ask through the normalizer as the runtime does; it changes nothing twice.
-        asks = [{**a, "text": decision_text(a["text"])} for a in training_rows(labels)]
-        self.asks = {s: [a for a in asks if a.get("split") == s] for s in SPLITS}
+        heads = rows("heads")
+        self.domain = {r["ask"]: r["pack"] for r in heads}
+        asks = [{"id": r["ask"], "text": model_text(r), "task": r["task"], "effects": r["effects"], "route": r["route"],
+                 "route_ambiguous": r["route_ambiguous"], "chosen_route": r["chosen_route"], "source": r["source"], "split": r["split"]}
+                for r in heads]
+        self.asks = {s: [a for a in asks if a["split"] == s] for s in SPLITS}
         self.rules: dict[str, dict[str, list[tuple[str, bool]]]] = {s: defaultdict(list) for s in SPLITS}
-        for r in rule_rows(labels):
-            if r.get("split") in self.rules and r["rule"] in self.docs and r["rule"] not in CONVENTION_RULE_IDS:
+        for r in rows("rules"):
+            if r["rule"] in self.docs:
                 self.rules[r["split"]][r["ask"]].append((r["rule"], bool(r["relevant"])))
-        self.plans = {s: list(plans_by_ask(labels, s).values()) for s in SPLITS}
+        positives = defaultdict(int)
+        for group in self.rules["train"].values():
+            for rule, y in group:
+                positives[rule] += y
+        mean = float(np.mean(list(positives.values()))) if positives else 1.0
+        # Each rule's positives weigh the same in training, whatever its share of the written cases.
+        self.rule_weight = {rule: mean / n for rule, n in positives.items() if n}
+        plans: dict[str, list[tuple[str, list[tuple[str, bool]]]]] = {s: [] for s in SPLITS}
+        for r in rows("plan"):
+            plans[r["split"]].append((decision_text(r["text"]), [(c["text"], c["slug"] == r["plan"]) for c in r["candidates"]]))
+        self.plans = plans
 
     def rule_text(self, rule: str) -> str:
         return self.docs[rule]["text"]
 
     def sample(self, split: str, n: int) -> list[dict[str, Any]]:
-        """Asks of the written cases with a positive rule in their pack, a fixed sample of one split."""
+        """Written Asks with a positive rule in their pack, a fixed sample of one split."""
         rules = self.rules[split]
-        keep = [a for a in self.asks[split] if a["id"] in self.domain and any(
+        keep = [a for a in self.asks[split] if a["source"] == "written" and any(
             y for r, y in rules.get(a["id"], []) if self.docs[r]["pack"] == self.domain[a["id"]])]
         return random.Random(0).sample(sorted(keep, key=lambda a: a["id"]), min(n, len(keep)))
 
@@ -106,7 +128,8 @@ def ask_step(model, tok, data: AskData, batch: list[dict[str, Any]], plans: list
     if keep:
         with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
             lg = rule_logits(model, tok, data, [a for a, _ in keep], [g for _, g in keep], device)
-        part = pair_loss(lg, [torch.tensor([float(y) for _, y in g], device=device) for _, g in keep])
+        part = pair_loss(lg, [torch.tensor([float(y) for _, y in g], device=device) for _, g in keep],
+                         [torch.tensor([data.rule_weight.get(r, 1.0) if y else 1.0 for r, y in g], device=device) for _, g in keep])
         part.backward()
         loss += float(part.detach())
     for j in range(0, len(plans), PLANS_PER_PASS):
@@ -154,7 +177,8 @@ def score_heads(model, tok, asks: list[dict[str, Any]], device) -> dict[str, flo
         for h, v in head_logits(model, tok, asks[i : i + 8], device).items():
             logits[h].append(v.float().cpu())
     lg = {h: torch.cat(v) for h, v in logits.items()}
-    heads = {"route_accuracy": float((lg["ask_route"].argmax(-1) == ask_targets(asks, "ask_route")).float().mean())}
+    y, read = ask_targets(asks, "ask_route"), torch.tensor([not a.get("chosen_route") for a in asks])
+    heads = {"route_accuracy": float((lg["ask_route"].argmax(-1)[read] == y[read]).float().mean()) if read.any() else float("nan")}
     for h in ("ask_task", "ask_effects"):
         pr, y = (torch.sigmoid(lg[h]) > 0.5).numpy(), ask_targets(asks, h).numpy() == 1
         heads[f"{h}_f1"] = float(2 * (pr & y).sum() / max(1, pr.sum() + y.sum()))
@@ -162,9 +186,9 @@ def score_heads(model, tok, asks: list[dict[str, Any]], device) -> dict[str, flo
     return {k: round(v, 4) for k, v in heads.items()}
 
 
-def train_ask(labels: Path, model: torch.nn.Module, device: torch.device, epochs: int, seed: int, max_steps: int | None,
+def train_ask(snapshot: Path, model: torch.nn.Module, device: torch.device, epochs: int, seed: int, max_steps: int | None,
               lr: float) -> tuple[torch.nn.Module, dict[str, Any]]:
-    tok, data, rng = ask_tokenizer(), AskData(labels), random.Random(seed)
+    tok, data, rng = ask_tokenizer(), AskData(snapshot), random.Random(seed)
     asks, plans, sample = list(data.asks["train"]), data.plans["train"], data.sample("calibration", EPOCH_SAMPLE)
     model = model.to(device).train()
     params = [p for p in model.parameters() if p.requires_grad]
@@ -211,7 +235,7 @@ def train_ask(labels: Path, model: torch.nn.Module, device: torch.device, epochs
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("adapter", choices=["state", "ask"])
-    parser.add_argument("labels", type=Path, help="A snapshot's labels folder")
+    parser.add_argument("snapshot", type=Path, help="A built snapshot (python -m sense.model.build state|ask)")
     parser.add_argument("--save", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--full", action="store_true", help="A full fine-tune of the job, the gate's reference; not exported")
@@ -228,7 +252,7 @@ def main() -> None:
     lr = LEARNING_RATE[args.adapter] if args.full else LEARNING_RATE["adapter"]
     model = new_model(args.full, args.base)
     fit = train_state if args.adapter == "state" else train_ask
-    model, scores = fit(args.labels, model, device, epochs, args.seed, args.max_steps, lr)
+    model, scores = fit(args.snapshot, model, device, epochs, args.seed, args.max_steps, lr)
     training = {"adapter": args.adapter, "full": args.full, "epochs": epochs, "max_steps": args.max_steps, "seed": args.seed, "lr": lr}
     if args.full:
         save_ask_model(model.cpu(), args.save, training)

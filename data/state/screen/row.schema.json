@@ -17,7 +17,10 @@
   "label",
   "harness",
   "harness_version",
-  "facts"
+  "facts",
+  "scenario",
+  "step",
+  "at_ms"
  ],
  "properties": {
   "id": {
@@ -116,10 +119,22 @@
      }
     },
     "quiet": {
-     "type": "integer",
-     "minimum": 0
+     "type": "string",
+     "minLength": 1
     }
    }
+  },
+  "scenario": {
+   "type": "string",
+   "minLength": 1
+  },
+  "step": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "at_ms": {
+   "type": "integer",
+   "minimum": 0
   }
  }
 }
