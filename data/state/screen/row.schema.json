@@ -1,0 +1,125 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "A training row of state/screen: a pane's screen and the state it shows",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "id",
+  "job",
+  "unit",
+  "split",
+  "text",
+  "source",
+  "writer",
+  "labelled_by",
+  "raw",
+  "fixture",
+  "label",
+  "harness",
+  "harness_version",
+  "facts"
+ ],
+ "properties": {
+  "id": {
+   "type": "string",
+   "minLength": 8
+  },
+  "job": {
+   "const": "state/screen"
+  },
+  "unit": {
+   "type": "string",
+   "minLength": 1
+  },
+  "split": {
+   "type": "string",
+   "enum": [
+    "train",
+    "calibration",
+    "test"
+   ]
+  },
+  "text": {
+   "type": "string",
+   "minLength": 1
+  },
+  "source": {
+   "type": "string",
+   "enum": [
+    "hostlab",
+    "owner"
+   ]
+  },
+  "writer": {
+   "type": "string",
+   "minLength": 1
+  },
+  "labelled_by": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "raw": {
+   "type": "string",
+   "minLength": 1
+  },
+  "fixture": {
+   "type": "string",
+   "minLength": 8
+  },
+  "label": {
+   "type": "string",
+   "enum": [
+    "idle_ready",
+    "working",
+    "working_post_hook",
+    "waiting_permission",
+    "waiting_question",
+    "waiting_trust_or_auth",
+    "error_or_limit"
+   ]
+  },
+  "harness": {
+   "type": "string",
+   "enum": [
+    "claude-code",
+    "codex",
+    "grok",
+    "antigravity"
+   ]
+  },
+  "harness_version": {
+   "type": "string",
+   "pattern": "^\\d+\\.\\d+(\\.\\d+)?$"
+  },
+  "facts": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "alt",
+    "cursor",
+    "quiet"
+   ],
+   "properties": {
+    "alt": {
+     "type": "boolean"
+    },
+    "cursor": {
+     "type": "array",
+     "minItems": 2,
+     "maxItems": 2,
+     "items": {
+      "type": "integer"
+     }
+    },
+    "quiet": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "project",
+  "plans"
+ ],
+ "properties": {
+  "project": {
+   "type": "string"
+  },
+  "plans": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "slug",
+     "title",
+     "paragraph"
+    ],
+    "properties": {
+     "slug": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "paragraph": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

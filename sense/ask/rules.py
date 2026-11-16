@@ -21,7 +21,7 @@ PRACTICES = Path(os.environ["SENSE_PRACTICES"]) if os.environ.get("SENSE_PRACTIC
 
 # Rule packs the teachers wrote in other domains (Sense's input), a stand-in for a person's own rules: the report
 # scores them on rules no training row named. No bundle ships them.
-TAUGHT_PACKS = ROOT.parent / "inputs" / "ask" / "packs.jsonl"
+TAUGHT_PACKS = ROOT.parent / "data" / "ask" / "packs.jsonl"
 
 
 # The rules the labelling convention decides from an Ask's task and effects: an entry's rules are on when

@@ -1,0 +1,17 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "requests"
+ ],
+ "properties": {
+  "requests": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "string"
+   }
+  }
+ }
+}

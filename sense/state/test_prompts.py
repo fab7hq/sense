@@ -1,9 +1,9 @@
-"""The words HostLab's observation launches type (inputs/state/prompts.json): HostLab presses Enter itself."""
+"""The words HostLab's observation launches type (data/state/prompts.json): HostLab presses Enter itself."""
 import json
 import re
 from pathlib import Path
 
-PROMPTS = Path(__file__).resolve().parents[2] / "inputs" / "state" / "prompts.json"
+PROMPTS = Path(__file__).resolve().parents[2] / "data" / "state" / "prompts.json"
 
 
 def test_each_prompt_has_a_plain_id_and_words_without_an_enter():

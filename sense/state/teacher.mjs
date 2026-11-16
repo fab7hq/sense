@@ -24,6 +24,7 @@ import {
   validateLabeledConversationRow,
 } from '../core/schema.mjs';
 import {createLimiter} from '../core/limit.mjs';
+import {readData} from '../core/fixtures.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..');
@@ -305,22 +306,10 @@ export function labelFrameDeterministic(frame, idx = 0) {
   };
 }
 
-const SURFACE_CLASS_CRITERIA = {
-  idle_ready: 'Harness is at its idle prompt and ready to accept input or queued sends.',
-  working: 'Harness is at work on the turn: thinking, writing a reply, or running a command, file edit, tool or sub-agent.',
-  working_post_hook: 'Turn Stop hook has fired, but harness is still running a post-turn /goal evaluation check.',
-  waiting_permission: 'Harness is blocked on a tool, command, or file permission approval prompt.',
-  waiting_question: 'Harness is waiting on an interactive clarifying question or multiple-choice selection.',
-  waiting_trust_or_auth: 'Harness is blocked on workspace folder trust, sign-in, or update confirmation.',
-  error_or_limit: 'Harness stopped on a rate limit, quota cap, or API error.',
-};
-
-/** The question every screen reader answers, from the screen alone. */
-export const SURFACE_SCREEN_QUESTION = {
-  instructions: "Which state is this coding agent's terminal screen in?",
-  criteria: SURFACE_CLASS_CRITERIA,
-  classes: SURFACE_CLASSES,
-};
+/** The questions every reader answers, from the text alone (data/state/questions.json): a screen's state and whether a
+ *  last reply asks its person. */
+export const QUESTIONS = JSON.parse(readData('state/questions.json'));
+export const SURFACE_SCREEN_QUESTION = QUESTIONS.screen;
 
 // Jev bills input tokens only: $0.042 per million (docs.typesafe.ai/models, 2026-10-26).
 const JEV_USD_PER_INPUT_TOKEN = 0.042 / 1e6;

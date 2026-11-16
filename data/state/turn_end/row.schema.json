@@ -1,0 +1,84 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "A training row of state/turn_end: an agent's last reply and whether it asks its person",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "id",
+  "job",
+  "unit",
+  "split",
+  "text",
+  "source",
+  "writer",
+  "labelled_by",
+  "raw",
+  "fixture",
+  "asks",
+  "harness"
+ ],
+ "properties": {
+  "id": {
+   "type": "string",
+   "minLength": 8
+  },
+  "job": {
+   "const": "state/turn_end"
+  },
+  "unit": {
+   "type": "string",
+   "minLength": 1
+  },
+  "split": {
+   "type": "string",
+   "enum": [
+    "train",
+    "calibration",
+    "test"
+   ]
+  },
+  "text": {
+   "type": "string",
+   "minLength": 1
+  },
+  "source": {
+   "type": "string",
+   "enum": [
+    "hostlab",
+    "owner"
+   ]
+  },
+  "writer": {
+   "type": "string",
+   "minLength": 1
+  },
+  "labelled_by": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "raw": {
+   "type": "string",
+   "minLength": 1
+  },
+  "fixture": {
+   "type": "string",
+   "minLength": 8
+  },
+  "asks": {
+   "type": "boolean"
+  },
+  "harness": {
+   "type": "string",
+   "enum": [
+    "claude-code",
+    "codex",
+    "grok",
+    "antigravity"
+   ]
+  }
+ }
+}

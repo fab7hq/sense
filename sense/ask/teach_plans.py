@@ -1,8 +1,8 @@
 """The plan head's data from the frontier teachers (the owner, 2026-11-13): a teacher invents a project with its
-`plans/` folder, the teachers write requests against it of five kinds (`inputs/ask/plan_kinds.json`), and both say
+`plans/` folder, the teachers write requests against it of five kinds (`data/ask/plan_kinds.json`), and both say
 which plan each request works on, or none. Where they agree the label stands; the harness judges the rest.
 
-Workspaces and requests are Sense's input (`inputs/ask/workspaces.jsonl`, `inputs/ask/plan_asks.jsonl`); the teachers'
+Workspaces and requests are Sense's input (`data/ask/workspaces.jsonl`, `data/ask/plan_asks.jsonl`); the teachers'
 answers and the gold rows stay private. A workspace keeps its requests in one split.
 
     python -m sense.ask.teach_plans workspace --teacher codex --domain machine-learning [--plans 12]
@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sense.core import splits
+from sense.core import fixtures, splits
 from sense.core.paths import ASK_SPLITS
 from sense.core.jsonl import read_jsonl
 from sense.ask.teach import INPUTS, PRIVATE, TEACHERS, append, ask_teacher, now, packs
@@ -50,33 +50,28 @@ def rows(path: Path) -> list[dict[str, Any]]:
 
 
 def workspace_prompt(domain: str, n: int, avoid: list[str]) -> str:
-    return (INPUTS / "write_workspace.md").read_text(encoding="utf-8").format(
+    return fixtures.prompt("ask", "write_workspace", 
         domain=domain, description=packs()[domain], n=n, avoid="; ".join(avoid) or "none yet")
 
 
 def asks_prompt(ws: dict[str, Any], order: list[str]) -> str:
     listed = "\n".join(f"- {candidate(p)}" for p in ws["plans"])
     wanted = "\n".join(f"{i + 1}. {kinds()[k]}" for i, k in enumerate(order))
-    return (INPUTS / "write_plan_asks.md").read_text(encoding="utf-8").format(project=ws["project"], plans=listed, n=len(order), kinds=wanted)
+    return fixtures.prompt("ask", "write_plan_asks", project=ws["project"], plans=listed, n=len(order), kinds=wanted)
 
 
 def label_prompt(ws: dict[str, Any], asks: list[str]) -> str:
     listed = "\n".join(f"- {candidate(p)}" for p in ws["plans"])
     items = "\n\n".join(f"=== {i} ===\n{a}" for i, a in enumerate(asks))
-    return (INPUTS / "label_plan.md").read_text(encoding="utf-8").format(plans=listed, asks=items)
+    return fixtures.prompt("ask", "label_plan", plans=listed, asks=items)
 
 
 def write_workspace(teacher: str, domain: str, n: int) -> dict[str, Any]:
     avoid = [w["project"].split(":")[0] for w in rows(WORKSPACES) if w["domain"] == domain]
-    schema = {"type": "object", "additionalProperties": False, "required": ["project", "plans"], "properties": {
-        "project": {"type": "string"},
-        "plans": {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "object", "additionalProperties": False,
-                  "required": ["slug", "title", "paragraph"],
-                  "properties": {"slug": {"type": "string"}, "title": {"type": "string"}, "paragraph": {"type": "string"}}}}}}
-    answer = ask_teacher(teacher, workspace_prompt(domain, n, avoid), schema, "workspace", ROUND)
+    answer, call = ask_teacher(teacher, workspace_prompt(domain, n, avoid), fixtures.schema("ask", "write_workspace", n=n), "workspace", ROUND)
     plans = list({p["slug"].strip(): {k: p[k].strip() for k in p} for p in answer["plans"]}.values())
     ws = {"id": digest_id("ws_", answer["project"]), "project": answer["project"].strip(), "domain": domain, "plans": plans,
-          "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()}
+          "written_by": f"{teacher}:{TEACHERS[teacher]}", "call": call, "at": now()}
     append(WORKSPACES, [ws])
     return ws
 
@@ -89,10 +84,9 @@ def write_asks(teacher: str, per_kind: int) -> int:
         if (ws["id"], by) in done:
             continue
         order = [k for k in kinds() for _ in range(per_kind)]
-        schema = {"type": "object", "additionalProperties": False, "required": ["requests"], "properties": {
-            "requests": {"type": "array", "minItems": len(order), "maxItems": len(order), "items": {"type": "string"}}}}
-        answer = ask_teacher(teacher, asks_prompt(ws, order), schema, "plan_asks", ROUND)
-        new = [{"id": digest_id("pa_", ws["id"], t.strip()), "workspace": ws["id"], "kind": k, "text": t.strip(), "written_by": by, "at": now()}
+        answer, call = ask_teacher(teacher, asks_prompt(ws, order), fixtures.schema("ask", "write_plan_asks", n=len(order)), "plan_asks", ROUND)
+        new = [{"id": digest_id("pa_", ws["id"], t.strip()), "workspace": ws["id"], "kind": k, "text": t.strip(), "written_by": by,
+                "call": call, "at": now()}
                for k, t in zip(order, answer["requests"]) if t.strip()]
         append(PLAN_ASKS, new)
         written += len(new)
@@ -113,13 +107,11 @@ def label(teacher: str, batch: int) -> int:
         slugs = [p["slug"] for p in ws["plans"]] + [NONE]
         for start in range(0, len(asks), batch):
             part = asks[start : start + batch]
-            schema = {"type": "object", "additionalProperties": False, "required": ["labels"], "properties": {"labels": {
-                "type": "array", "minItems": len(part), "maxItems": len(part), "items": {
-                    "type": "object", "additionalProperties": False, "required": ["item", "plan"],
-                    "properties": {"item": {"type": "integer"}, "plan": {"type": "string", "enum": slugs}}}}}}
-            answer = ask_teacher(teacher, label_prompt(ws, [a["text"] for a in part]), schema, "label_plan", ROUND)
+            schema = fixtures.schema("ask", "label_plan", n=len(part), plans=slugs)
+            answer, call = ask_teacher(teacher, label_prompt(ws, [a["text"] for a in part]), schema, "label_plan", ROUND)
             by_item = {x["item"]: x["plan"] for x in answer["labels"]}
-            append(path, [{"ask": a["id"], "plan": by_item[i], "teacher": f"{teacher}:{TEACHERS[teacher]}", "at": now()}
+            append(path, [{"ask": a["id"], "plan": by_item[i], "teacher": f"{teacher}:{TEACHERS[teacher]}", "call": call,
+                           "fixture": fixtures.fixture_digest("ask", "label_plan"), "at": now()}
                           for i, a in enumerate(part) if i in by_item])
             labelled += len(by_item)
     return labelled

@@ -1,0 +1,133 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "A training row of ask/plan: an Ask, the plans its workspace had, and the one it belongs to or none",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "id",
+  "job",
+  "unit",
+  "split",
+  "text",
+  "source",
+  "writer",
+  "labelled_by",
+  "raw",
+  "fixture",
+  "ask",
+  "workspace",
+  "candidates",
+  "plan",
+  "case"
+ ],
+ "properties": {
+  "id": {
+   "type": "string",
+   "minLength": 8
+  },
+  "job": {
+   "const": "ask/plan"
+  },
+  "unit": {
+   "type": "string",
+   "minLength": 1
+  },
+  "split": {
+   "type": "string",
+   "enum": [
+    "train",
+    "calibration",
+    "test"
+   ]
+  },
+  "text": {
+   "type": "string",
+   "minLength": 1
+  },
+  "source": {
+   "type": "string",
+   "enum": [
+    "written",
+    "owner"
+   ]
+  },
+  "writer": {
+   "type": "string",
+   "minLength": 1
+  },
+  "labelled_by": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "raw": {
+   "type": "string",
+   "minLength": 1
+  },
+  "fixture": {
+   "type": "string",
+   "minLength": 8
+  },
+  "ask": {
+   "type": "string",
+   "minLength": 1
+  },
+  "workspace": {
+   "type": "string",
+   "minLength": 1
+  },
+  "candidates": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "slug",
+     "project",
+     "path",
+     "text"
+    ],
+    "properties": {
+     "slug": {
+      "type": "string",
+      "minLength": 1
+     },
+     "project": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "path": {
+      "type": "string",
+      "minLength": 1
+     },
+     "text": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "plan": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "case": {
+   "type": "string",
+   "enum": [
+    "names_plan",
+    "continues",
+    "new_plan",
+    "shares_words",
+    "unrelated"
+   ]
+  }
+ }
+}

@@ -1,0 +1,99 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "A training row of ask/rules: whether one rule applies to one Ask",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "id",
+  "job",
+  "unit",
+  "split",
+  "text",
+  "source",
+  "writer",
+  "labelled_by",
+  "raw",
+  "fixture",
+  "ask",
+  "rule",
+  "relevant",
+  "decided_by",
+  "pack",
+  "rule_set"
+ ],
+ "properties": {
+  "id": {
+   "type": "string",
+   "minLength": 8
+  },
+  "job": {
+   "const": "ask/rules"
+  },
+  "unit": {
+   "type": "string",
+   "minLength": 1
+  },
+  "split": {
+   "type": "string",
+   "enum": [
+    "train",
+    "calibration",
+    "test"
+   ]
+  },
+  "text": {
+   "type": "string",
+   "minLength": 1
+  },
+  "source": {
+   "type": "string",
+   "enum": [
+    "written",
+    "owner"
+   ]
+  },
+  "writer": {
+   "type": "string",
+   "minLength": 1
+  },
+  "labelled_by": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "string",
+    "minLength": 1
+   }
+  },
+  "raw": {
+   "type": "string",
+   "minLength": 1
+  },
+  "fixture": {
+   "type": "string",
+   "minLength": 8
+  },
+  "ask": {
+   "type": "string",
+   "minLength": 1
+  },
+  "rule": {
+   "type": "string",
+   "pattern": "^(practice|taught)\\.[a-z0-9_.-]+$"
+  },
+  "relevant": {
+   "type": "boolean"
+  },
+  "decided_by": {
+   "type": "string",
+   "pattern": "^(unanimous|judged:.+)$"
+  },
+  "pack": {
+   "type": "string",
+   "minLength": 1
+  },
+  "rule_set": {
+   "type": "string",
+   "minLength": 8
+  }
+ }
+}

@@ -119,7 +119,7 @@ def test_every_rule_of_a_pack_gets_the_same_number_of_calls_from_a_teacher(tmp_p
     def answer(teacher, prompt, schema, kind, round_):
         asked.append(prompt)
         k = len(asked)
-        return {"applies": [f"use {k}", f"use {k}b"], "near_misses": [f"miss {k}"]}
+        return {"applies": [f"use {k}", f"use {k}b"], "near_misses": [f"miss {k}"]}, f"c_{k}"
     monkeypatch.setattr(T, "ask_teacher", answer)
     path = tmp_path / "cases.jsonl"
     assert T.write_cases("agy", "autonomous-trading", calls=2, n=2, path=path) == 12
@@ -137,7 +137,7 @@ def test_an_ask_is_labelled_again_when_its_rule_set_changed(tmp_path, monkeypatc
     asks = tmp_path / "asks.jsonl"
     asks.write_text(json.dumps({"id": "w_1", "text": "Add a stop", "domain": "autonomous-trading"}) + "\n")
     label = {"item": 0, "route": "direct", "route_ambiguous": False, "task": ["implement"], "effects": ["write"], "rules": []}
-    monkeypatch.setattr(T, "ask_teacher", lambda *a, **k: {"labels": [label]})
+    monkeypatch.setattr(T, "ask_teacher", lambda *a, **k: ({"labels": [label]}, "c_1"))
     rules = {"one": PACK}
     monkeypatch.setattr(T, "teacher_rules", lambda **_: rules["one"])
     assert T.label("codex", 10, 4, asks) == 1
@@ -158,3 +158,13 @@ def test_a_round_can_cap_each_kind_of_call_on_its_own(tmp_path, monkeypatch):
     assert T.calls_made("codex", 9) == 2 and T.calls_made("codex", 9, "label") == 1
     with pytest.raises(SystemExit, match="1 cases calls of round 9"):
         T.ask_teacher("codex", "p", {}, "cases", 9)
+
+
+def test_the_teachers_schemas_come_from_their_fixture_files():
+    import sense.ask.teach as T
+    s = T.label_schema(3, {"practice.kiss": {}, "practice.yagni": {}})
+    labels = s["properties"]["labels"]
+    assert labels["minItems"] == labels["maxItems"] == 3
+    assert labels["items"]["properties"]["rules"]["items"]["enum"] == ["practice.kiss", "practice.yagni"]
+    assert labels["items"]["properties"]["route"]["enum"] == ["direct", "plan", "goal", "review"]
+    assert T.cases_schema(10)["properties"]["applies"]["maxItems"] == 10

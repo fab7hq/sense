@@ -9,12 +9,12 @@ test('a screen batch reads as screens, with the screen states as its options', (
   assert.deepEqual(schema(1).properties.answers.items.properties.choice.enum.includes('idle_ready'), true);
 });
 
-test('a plan batch asks whether each request belongs to its plan, yes or no, without the screen reading', () => {
-  const prompt = batchPrompt([{text: 'Request: fix the typo\n\nPlan: site: Site: the landing page'}], 'plan');
-  assert.match(prompt, /Does the request's work belong to this plan/);
+test('a turn-end batch asks whether each reply asks its person, yes or no, without the screen reading', () => {
+  const prompt = batchPrompt([{text: 'Approve to proceed?'}], 'turn_end');
+  assert.match(prompt, /decide, approve, choose or answer/);
   assert.match(prompt, /- yes: /);
   assert.doesNotMatch(prompt, /terminal/);
-  assert.match(prompt, /=== 0 ===\nRequest: fix the typo/);
-  assert.deepEqual(schema(2, 'plan').properties.answers.items.properties.choice.enum, ['yes', 'no']);
-  assert.equal(schema(2, 'plan').properties.answers.minItems, 2);
+  assert.match(prompt, /=== 0 ===\nApprove to proceed\?/);
+  assert.deepEqual(schema(2, 'turn_end').properties.answers.items.properties.choice.enum, ['yes', 'no']);
+  assert.equal(schema(2, 'turn_end').properties.answers.minItems, 2);
 });

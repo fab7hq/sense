@@ -1,0 +1,45 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "rules"
+ ],
+ "properties": {
+  "rules": {
+   "type": "array",
+   "minItems": "$m",
+   "maxItems": "$m",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "rule",
+     "applies",
+     "near_misses"
+    ],
+    "properties": {
+     "rule": {
+      "type": "string",
+      "enum": "$rules"
+     },
+     "applies": {
+      "type": "array",
+      "minItems": "$n",
+      "maxItems": "$n",
+      "items": {
+       "type": "string"
+      }
+     },
+     "near_misses": {
+      "type": "array",
+      "minItems": "$n",
+      "maxItems": "$n",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ }
+}

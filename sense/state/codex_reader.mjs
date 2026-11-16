@@ -6,7 +6,7 @@
  *  answered are skipped, so a run that stops can go on.
  *
  *    bin/hostlab sample node <sense>/sense/state/codex_reader.mjs <texts.jsonl> <readings-dir> [--limit N]
- *         [--only <sha-list.json>] [--batch 20] [--model gpt-6-luna] [--question screen|turn_end|plan]
+ *         [--only <sha-list.json>] [--batch 20] [--model gpt-6-luna] [--question screen|turn_end]
  *
  *  Every question is `review.mjs`'s; a screen is read with the screen reading below, any other text as it is.
  */
@@ -16,32 +16,20 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {QUESTIONS} from './review.mjs';
+import {prompt, schema as fillSchema} from '../core/fixtures.mjs';
 
 const SOURCE = 'teacher_codex';
 
-/** How to read a terminal screen: the same for every text, about screens in general, never about one harness. */
-const READING = [
-  'Each screen is the bottom of a coding agent\'s terminal: some facts (harness, cursor, how long it has been quiet), then its last lines, oldest first.',
-  'Judge the state the screen is in now, from its bottom: the status or spinner line, the footer and any dialog that is open. Earlier lines are history.',
-  'A prompt the person typed is not a question the agent asks; a question is an open choice or input dialog waiting for an answer.',
-].join('\n');
-
+/** One call's prompt and answer structure (data/state/read.md, read.schema.json); a screen's lines are shown on lines. */
 export function batchPrompt(batch, question = 'screen') {
   const q = QUESTIONS[question];
   const options = Object.entries(q.criteria).map(([c, d]) => `- ${c}: ${d}`).join('\n');
   const items = batch.map((t, i) => `=== ${i} ===\n${question === 'screen' ? t.text.replaceAll(' ↵ ', '\n') : t.text}`).join('\n\n');
-  const reading = question === 'screen' ? `${READING}\n\n` : '';
-  return `${reading}${q.instructions}\nOptions:\n${options}\n\nAnswer every item by its number with one option and your confidence in it, from 0 to 1.\n\n${items}\n`;
+  return prompt('state/read.md', {reading: q.reading ? `${q.reading}\n\n` : '', instructions: q.instructions, options, items});
 }
 
 export function schema(n, question = 'screen') {
-  return {
-    type: 'object', additionalProperties: false, required: ['answers'],
-    properties: {answers: {type: 'array', minItems: n, maxItems: n, items: {
-      type: 'object', additionalProperties: false, required: ['item', 'choice', 'confidence'],
-      properties: {item: {type: 'integer'}, choice: {type: 'string', enum: QUESTIONS[question].classes}, confidence: {type: 'number'}},
-    }}},
-  };
+  return fillSchema('state/read.schema.json', {n, classes: QUESTIONS[question].classes});
 }
 
 /** One batch through `codex exec`: read-only, no repository, its last message the structured answer. */
@@ -67,7 +55,7 @@ function arg(name, fallback) {
 async function main() {
   const [textsFile, readingsDir] = process.argv.slice(2, 4);
   if (!textsFile || !readingsDir) {
-    console.error('usage: codex_reader.mjs <texts.jsonl> <readings-dir> [--limit N] [--only shas.json] [--batch 20] [--model gpt-6-luna] [--question screen|turn_end|plan]');
+    console.error('usage: codex_reader.mjs <texts.jsonl> <readings-dir> [--limit N] [--only shas.json] [--batch 20] [--model gpt-6-luna] [--question screen|turn_end]');
     process.exit(2);
   }
   const model = arg('model', 'gpt-6-luna');

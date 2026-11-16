@@ -1,0 +1,62 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "labels"
+ ],
+ "properties": {
+  "labels": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "item",
+     "route",
+     "route_ambiguous",
+     "task",
+     "effects",
+     "rules"
+    ],
+    "properties": {
+     "item": {
+      "type": "integer"
+     },
+     "route": {
+      "type": "string",
+      "enum": "$routes"
+     },
+     "route_ambiguous": {
+      "type": "boolean"
+     },
+     "task": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "enum": "$tasks"
+      }
+     },
+     "effects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "enum": "$effects"
+      }
+     },
+     "rules": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+       "type": "string",
+       "enum": "$rules"
+      }
+     }
+    }
+   }
+  }
+ }
+}

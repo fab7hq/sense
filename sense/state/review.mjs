@@ -4,7 +4,7 @@
  *  stops can go on. `screen_gold.py` makes the texts and triages the readings.
  *
  *    node sense/state/review.mjs <screen_texts.jsonl> <readings-dir> --reader jev|llm|local-jev
- *         [--question screen|turn_end|plan] [--limit N] [--budget USD] [--at-once 12]
+ *         [--question screen|turn_end] [--limit N] [--budget USD] [--at-once 12]
  *
  *  `jev` (TYPESAFE_API_KEY) is paid and capped: a run whose estimated cost passes the budget stops before its first
  *  call, and the reader stops asking once the budget is spent. `llm` is the local Qwen on the Mac's Ollama, free.
@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {askTeacher, jevTeacher, llmTeacher, localTeacher, SURFACE_SCREEN_QUESTION} from './teacher.mjs';
+import {askTeacher, jevTeacher, llmTeacher, localTeacher, QUESTIONS, SURFACE_SCREEN_QUESTION} from './teacher.mjs';
 
 // Jev bills input tokens only; a token is about 3 characters of screen text, and each call also carries the
 // question and the eight classes' criteria.
@@ -33,27 +33,7 @@ export function estimateJevUsd(texts) {
 }
 
 /** Reads `texts` with `teacher`, `atOnce` at a time; each answer is handed to `onAnswer` as it comes. */
-/** The questions a reader is asked: a screen's state, whether a last reply asks its person (`turn_end`), and whether an
- *  Ask's work belongs to a plan (`plan`; its text is the Ask, then the plan). labels.md §7 draws each line. */
-export const QUESTIONS = {
-  screen: SURFACE_SCREEN_QUESTION,
-  turn_end: {
-    instructions: "This is a coding agent's last reply in a turn. Does it ask its person to decide, approve, choose or answer before the work goes on?",
-    criteria: {
-      yes: 'It asks for a decision, an approval, a choice or an answer the work waits on: a plan ending "approve to proceed", "Which do you want?", "Should I also ...?".',
-      no: 'It only reports, or offers a next step that needs no answer ("Let me know if you want more.").',
-    },
-    classes: ['yes', 'no'],
-  },
-  plan: {
-    instructions: "The text is a person's request to a coding agent, then one plan of their workspace. Does the request's work belong to this plan: does it continue, implement or amend it?",
-    criteria: {
-      yes: 'The work continues, implements or amends this plan, whether or not the request names it.',
-      no: 'The work is a new plan, belongs to another plan, is a question or change no plan owns, or only shares words with this plan.',
-    },
-    classes: ['yes', 'no'],
-  },
-};
+export {QUESTIONS};
 
 export async function readTexts({texts, teacher, atOnce = 12, onAnswer, question = SURFACE_SCREEN_QUESTION}) {
   let next = 0;
@@ -84,7 +64,7 @@ async function main() {
   const kind = arg('reader', 'local-jev');
   const question = QUESTIONS[arg('question', 'screen')];
   if (!textsFile || !readingsDir || !READERS[kind] || !question) {
-    console.error('usage: review.mjs <texts.jsonl> <readings-dir> --reader jev|llm|local-jev [--question screen|turn_end|plan] [--limit N] [--budget USD] [--at-once 12]');
+    console.error('usage: review.mjs <texts.jsonl> <readings-dir> --reader jev|llm|local-jev [--question screen|turn_end] [--limit N] [--budget USD] [--at-once 12]');
     process.exit(2);
   }
   const teacher = READERS[kind]();

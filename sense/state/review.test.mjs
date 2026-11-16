@@ -46,9 +46,9 @@ test("Jev's cost is estimated from the texts before any call", () => {
   assert.ok(Math.abs(usd - 1300 * 0.042e-6) < 1e-12);
 });
 
-test('a reader can be asked the turn-end or plan question instead of the screen one', async () => {
+test('a reader can be asked the turn-end question instead of the screen one', async () => {
   const {QUESTIONS} = await import('./review.mjs');
-  assert.deepEqual(Object.keys(QUESTIONS), ['screen', 'turn_end', 'plan']);
+  assert.deepEqual(Object.keys(QUESTIONS), ['screen', 'turn_end']);
   const asked = [];
   const fetchFn = async (_url, init) => {
     asked.push(JSON.parse(init.body));

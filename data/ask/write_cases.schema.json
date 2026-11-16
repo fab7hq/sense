@@ -1,0 +1,26 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "applies",
+  "near_misses"
+ ],
+ "properties": {
+  "applies": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "string"
+   }
+  },
+  "near_misses": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "string"
+   }
+  }
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "answers"
+ ],
+ "properties": {
+  "answers": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "item",
+     "choice",
+     "confidence"
+    ],
+    "properties": {
+     "item": {
+      "type": "integer"
+     },
+     "choice": {
+      "type": "string",
+      "enum": "$classes"
+     },
+     "confidence": {
+      "type": "number"
+     }
+    }
+   }
+  }
+ }
+}

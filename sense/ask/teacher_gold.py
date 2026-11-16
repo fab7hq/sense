@@ -1,6 +1,6 @@
 """The Ask's gold set from the teachers' readings (the owner, 2026-11-13): models differ, so where every reading
 agrees the label stands, and the harness judges each item they split on, picking what fits the labelling
-convention (`inputs/ask/label.md`). Judgements are an append-only log with reasons.
+convention (`data/ask/label.md`). Judgements are an append-only log with reasons.
 
     python -m sense.ask.teacher_gold packets written|cases|chosen <out.jsonl>  the Asks with split items not judged yet
     python -m sense.ask.teacher_gold build written|cases|chosen           gold Asks and rule rows, split, into the labels folder

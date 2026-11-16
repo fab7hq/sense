@@ -1,0 +1,42 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "description",
+  "rules"
+ ],
+ "properties": {
+  "description": {
+   "type": "string"
+  },
+  "rules": {
+   "type": "array",
+   "minItems": "$n",
+   "maxItems": "$n",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "slug",
+     "label",
+     "when",
+     "text"
+    ],
+    "properties": {
+     "slug": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "when": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

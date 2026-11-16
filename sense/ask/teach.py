@@ -1,7 +1,7 @@
 """The Ask's teachers: frontier models through their own harnesses, on the person's subscription, write Asks and
 label them (the owner, 2026-11-12). Codex runs `gpt-6.1-terra`, Antigravity `gemini-4-hydrogen-medium`.
 
-What is sent is Sense's input: the instructions in `inputs/ask/` and the written Asks in `inputs/ask/asks.jsonl`.
+What is sent is Sense's input: the instructions in `data/ask/` and the written Asks in `data/ask/asks.jsonl`.
 What comes back stays private: each teacher's labels in `.trained-data/ask/teach/readings/`, and every call in
 `calls.jsonl`, which holds each teacher to its cap. The practices are fab7's packs, read in place; the rules the
 convention decides are not asked about.
@@ -25,12 +25,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from sense.core import fixtures
 from sense.core.jsonl import read_jsonl
 from sense.core.paths import ASK_TEACH
 from sense.ask.asks import ASK_HEADS
 from sense.ask.rules import CONVENTION_RULE_IDS, PRACTICES, TAUGHT_PACKS
 
-INPUTS = Path(__file__).resolve().parents[2] / "inputs" / "ask"
+INPUTS = Path(__file__).resolve().parents[2] / "data" / "ask"
 PRIVATE = ASK_TEACH
 TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
 # Calls each teacher may make per round, as the owner capped them: the pilot, then its relabel with sharper instructions.
@@ -73,14 +74,11 @@ def packs(practices: Path = PRACTICES, taught: Path = TAUGHT_PACKS) -> dict[str,
 
 
 def pack_prompt(domain: str, scope: str, n: int) -> str:
-    return (INPUTS / "write_pack.md").read_text(encoding="utf-8").format(domain=domain, scope=scope, n=n)
+    return fixtures.prompt("ask", "write_pack", domain=domain, scope=scope, n=n)
 
 
 def pack_schema(n: int) -> dict[str, Any]:
-    rule = {"type": "object", "additionalProperties": False, "required": ["slug", "label", "when", "text"],
-            "properties": {k: {"type": "string"} for k in ("slug", "label", "when", "text")}}
-    return {"type": "object", "additionalProperties": False, "required": ["description", "rules"],
-            "properties": {"description": {"type": "string"}, "rules": {"type": "array", "minItems": n, "maxItems": n, "items": rule}}}
+    return fixtures.schema("ask", "write_pack", n=n)
 
 
 def pack_row(teacher: str, domain: str, answer: dict[str, Any]) -> dict[str, Any]:
@@ -97,37 +95,30 @@ def write_pack(teacher: str, domain: str, n: int) -> dict[str, Any]:
     if any(p["domain"] == domain for p in taught_packs()) or domain in packs():
         raise SystemExit(f"{domain} has a pack already")
     scope = json.loads((INPUTS / "pack_domains.json").read_text(encoding="utf-8"))[domain]
-    row = pack_row(teacher, domain, ask_teacher(teacher, pack_prompt(domain, scope, n), pack_schema(n), "pack", 3))
+    answer, call = ask_teacher(teacher, pack_prompt(domain, scope, n), pack_schema(n), "pack", 3)
+    row = {**pack_row(teacher, domain, answer), "call": call}
     append(TAUGHT_PACKS, [row])
     return row
 
 
 def write_prompt(domain: str, description: str, n: int, focus: str, avoid: list[str] = ()) -> str:
     written = "\n".join(f"- {a}" for a in avoid) or "- (none yet)"
-    return (INPUTS / "write.md").read_text(encoding="utf-8").format(domain=domain, description=description, n=n, focus=focus, avoid=written)
+    return fixtures.prompt("ask", "write", domain=domain, description=description, n=n, focus=focus, avoid=written)
 
 
 def write_schema(n: int) -> dict[str, Any]:
-    return {"type": "object", "additionalProperties": False, "required": ["requests"],
-            "properties": {"requests": {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}}}
+    return fixtures.schema("ask", "write", n=n)
 
 
 def label_prompt(asks: list[str], rules: dict[str, dict[str, str]]) -> str:
     listed = "\n".join(f"- {rid}: {r['label']}. When: {r['when']} Rule: {r['text']}" for rid, r in sorted(rules.items()))
     items = "\n\n".join(f"=== {i} ===\n{a}" for i, a in enumerate(asks))
-    return (INPUTS / "label.md").read_text(encoding="utf-8").format(rules=listed, asks=items)
+    return fixtures.prompt("ask", "label", rules=listed, asks=items)
 
 
 def label_schema(n: int, rules: dict[str, dict[str, str]]) -> dict[str, Any]:
-    def enum_list(values: list[str], at_least: int) -> dict[str, Any]:
-        return {"type": "array", "minItems": at_least, "items": {"type": "string", "enum": values}}
-    item = {"type": "object", "additionalProperties": False,
-            "required": ["item", "route", "route_ambiguous", "task", "effects", "rules"],
-            "properties": {"item": {"type": "integer"}, "route": {"type": "string", "enum": ASK_HEADS["ask_route"][1]},
-                           "route_ambiguous": {"type": "boolean"}, "task": enum_list(ASK_HEADS["ask_task"][1], 1),
-                           "effects": enum_list(ASK_HEADS["ask_effects"][1], 1), "rules": enum_list(sorted(rules), 0)}}
-    return {"type": "object", "additionalProperties": False, "required": ["labels"],
-            "properties": {"labels": {"type": "array", "minItems": n, "maxItems": n, "items": item}}}
+    return fixtures.schema("ask", "label", n=n, routes=ASK_HEADS["ask_route"][1], tasks=ASK_HEADS["ask_task"][1],
+                           effects=ASK_HEADS["ask_effects"][1], rules=sorted(rules))
 
 
 def agreement(a: dict[str, Any], b: dict[str, Any], rule_ids: list[str]) -> dict[str, Any]:
@@ -162,8 +153,10 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, round_: int = 1) -> dict[str, Any]:
-    """One call through the teacher's harness, in an empty folder with nothing to read, its answer held to `schema`."""
+def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, round_: int = 1) -> tuple[dict[str, Any], str]:
+    """One call through the teacher's harness, in an empty folder with nothing to read, its answer held to `schema`.
+    Returns the answer and the call's id; the call log names the prompt's and schema's digests, and the prompt is
+    kept under its digest, so every row traces back to what was asked."""
     cap, of = CALL_CAPS.get(round_), None
     if isinstance(cap, dict):
         cap, of = cap.get(kind), kind
@@ -185,24 +178,27 @@ def ask_teacher(teacher: str, prompt: str, schema: dict[str, Any], kind: str, ro
             run = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=TIMEOUT_S)
             out = json.loads(run.stdout) if run.returncode == 0 and run.stdout.strip() else {}
             answer, usage = out.get("structured_output"), out.get("usage")
-    append(PRIVATE / "calls.jsonl", [{"teacher": teacher, "model": TEACHERS[teacher], "kind": kind, "round": round_, "at": now(),
+    prompt_sha, schema_sha = fixtures.digest(prompt), fixtures.digest(json.dumps(schema, sort_keys=True))
+    kept = PRIVATE / "prompts" / f"{prompt_sha}.md"
+    if not kept.exists():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(prompt, encoding="utf-8")
+    call = "c_" + fixtures.digest(f"{teacher}\n{kind}\n{prompt_sha}\n{start}")[:16]
+    append(PRIVATE / "calls.jsonl", [{"call": call, "teacher": teacher, "model": TEACHERS[teacher], "kind": kind, "round": round_, "at": now(),
+                                      "prompt_sha256": prompt_sha, "schema_sha256": schema_sha,
                                       "ok": answer is not None, "seconds": round(time.time() - start), "usage": usage}])
     if answer is None:
         raise SystemExit(f"{teacher} failed ({run.returncode}): {(run.stderr or '')[-400:]}")
-    return answer
+    return answer, call
 
 
 def examples_prompt(domain: str, rules: dict[str, dict[str, str]], n: int) -> str:
     listed = "\n".join(f"- {rid}: {r['label']}. When: {r['when']} Rule: {r['text']}" for rid, r in sorted(rules.items()))
-    return (INPUTS / "write_examples.md").read_text(encoding="utf-8").format(domain=domain, rules=listed, n=n)
+    return fixtures.prompt("ask", "write_examples", domain=domain, rules=listed, n=n)
 
 
 def examples_schema(rule_ids: list[str], n: int) -> dict[str, Any]:
-    texts = {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}
-    item = {"type": "object", "additionalProperties": False, "required": ["rule", "applies", "near_misses"],
-            "properties": {"rule": {"type": "string", "enum": sorted(rule_ids)}, "applies": texts, "near_misses": texts}}
-    return {"type": "object", "additionalProperties": False, "required": ["rules"],
-            "properties": {"rules": {"type": "array", "minItems": len(rule_ids), "maxItems": len(rule_ids), "items": item}}}
+    return fixtures.schema("ask", "write_examples", n=n, m=len(rule_ids), rules=sorted(rule_ids))
 
 
 def examples_rows(teacher: str, answer: dict[str, Any]) -> list[dict[str, Any]]:
@@ -228,7 +224,8 @@ def write_examples(teacher: str, domain: str, n: int, chunk: int = 6) -> int:
     written = 0
     for start in range(0, len(ids), chunk):
         part = {k: rules[k] for k in ids[start : start + chunk]}
-        rows = examples_rows(teacher, ask_teacher(teacher, examples_prompt(domain, part, n), examples_schema(list(part), n), "examples", 3))
+        answer, call = ask_teacher(teacher, examples_prompt(domain, part, n), examples_schema(list(part), n), "examples", 3)
+        rows = [{**r, "call": call} for r in examples_rows(teacher, answer)]
         append(path, rows)
         written += len(rows)
     return written
@@ -242,15 +239,13 @@ def cases_prompt(domain: str, rule_id: str, rules: dict[str, dict[str, str]], n:
     r = rules[rule_id]
     siblings = "\n".join(f"- {k}: {v['label']}. When: {v['when']}" for k, v in sorted(rules.items()) if k != rule_id and v["pack"] == domain)
     world = json.loads((INPUTS / "worlds.json").read_text(encoding="utf-8"))[domain]
-    return (INPUTS / "write_cases.md").read_text(encoding="utf-8").format(
+    return fixtures.prompt("ask", "write_cases", 
         domain=domain, world=world, rule_id=rule_id, label=r["label"], when=r["when"], text=r["text"], siblings=siblings or "- (none)",
         n=n, avoid="\n".join(f"- {a}" for a in avoid) or "- (none yet)")
 
 
 def cases_schema(n: int) -> dict[str, Any]:
-    texts = {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}
-    return {"type": "object", "additionalProperties": False, "required": ["applies", "near_misses"],
-            "properties": {"applies": texts, "near_misses": texts}}
+    return fixtures.schema("ask", "write_cases", n=n)
 
 
 def cases_rows(teacher: str, domain: str, rule: str, call: str, answer: dict[str, Any]) -> list[dict[str, Any]]:
@@ -275,8 +270,7 @@ def write_cases(teacher: str, domain: str, calls: int, n: int = 10, path: Path =
             if len({r["call"] for r in have if r["rule"] == rule and r["written_by"].startswith(teacher + ":")}) >= calls:
                 break
             avoid = [r["text"] for r in have if r["rule"] == rule][-AVOID:]
-            call = "c_" + hashlib.sha256(f"{teacher}\n{rule}\n{now()}\n{len(have)}".encode()).hexdigest()[:12]
-            answer = ask_teacher(teacher, cases_prompt(domain, rule, rules, n, avoid), cases_schema(n), "cases", CASE_ROUND)
+            answer, call = ask_teacher(teacher, cases_prompt(domain, rule, rules, n, avoid), cases_schema(n), "cases", CASE_ROUND)
             seen = {r["id"] for r in have}
             rows = [r for r in cases_rows(teacher, domain, rule, call, answer) if r["id"] not in seen]
             append(path, rows)
@@ -288,10 +282,10 @@ def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) 
     focus = json.loads((INPUTS / "focus.json").read_text(encoding="utf-8"))[focus_index]
     written = list(read_jsonl(INPUTS / "asks.jsonl")) if (INPUTS / "asks.jsonl").exists() else []
     avoid = [r["text"] for r in written if r["domain"] == domain and r["focus"] == focus_index][-AVOID:]
-    answer = ask_teacher(teacher, write_prompt(domain, packs()[domain], n, focus, avoid), write_schema(n), "write", round_)
+    answer, call = ask_teacher(teacher, write_prompt(domain, packs()[domain], n, focus, avoid), write_schema(n), "write", round_)
     seen = {r["id"] for r in written}
     rows = [{"id": ask_id(t.strip()), "text": t.strip(), "domain": domain, "focus": focus_index,
-             "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()} for t in answer["requests"] if t.strip()]
+             "written_by": f"{teacher}:{TEACHERS[teacher]}", "call": call, "at": now()} for t in answer["requests"] if t.strip()]
     rows = [r for r in rows if r["id"] not in seen]
     append(INPUTS / "asks.jsonl", rows)
     return rows
@@ -322,9 +316,10 @@ def label_part(teacher: str, batch: int, round_: int, readings: Path, rules: dic
     labelled = 0
     for start in range(0, len(todo), batch):
         part = todo[start : start + batch]
-        answer = ask_teacher(teacher, label_prompt([a["text"] for a in part], rules), label_schema(len(part), rules), "label", round_)
+        answer, call = ask_teacher(teacher, label_prompt([a["text"] for a in part], rules), label_schema(len(part), rules), "label", round_)
         by_item = {x["item"]: x for x in answer["labels"]}
-        append(readings, [{"ask": a["id"], "teacher": f"{teacher}:{TEACHERS[teacher]}", "rule_set": digest, "at": now(),
+        append(readings, [{"ask": a["id"], "teacher": f"{teacher}:{TEACHERS[teacher]}", "rule_set": digest, "call": call,
+                           "fixture": fixtures.fixture_digest("ask", "label"), "at": now(),
                            **{k: by_item[i][k] for k in ("route", "route_ambiguous", "task", "effects", "rules")}}
                           for i, a in enumerate(part) if i in by_item])
         labelled += len(by_item)
