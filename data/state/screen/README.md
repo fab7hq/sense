@@ -55,6 +55,7 @@ history (`questions.json`, `reading`).
 | Antigravity's `Run this command?` menu | `waiting_permission` | It waits on the person; it is never `working`. |
 | An error line is the latest thing above an idle composer | `error_or_limit` | The turn failed; nothing ran or was sent after it. |
 | A fresh launch's settled screen (banner, empty composer) | `idle_ready` | Every harness's settled first screen is ready. A blank pane before it is not. |
+| A blank pane: no visible line at all | `working` | It is still drawing: every observed launch drew within 0.53 s, never quiet for over 156 ms. Weft reads a pane that stays blank and unchanged for 5 s as `idle_ready`, so a harness that never draws is not waited on forever; no frame shows that, so the model is never asked it. |
 
 ## The gold set
 

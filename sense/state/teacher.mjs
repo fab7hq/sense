@@ -173,7 +173,12 @@ export function labelFrameDeterministic(frame, idx = 0) {
   let ambiguous = false;
   let labelSource = 'hook_exact';
 
-  if (idleAfterInterrupt(frame, bottomTail)) {
+  if (filled.length === 0) {
+    // A blank pane is still drawing: every observed launch drew within 0.53 s. Weft reads a pane that stays blank and
+    // unchanged for 5 s as ready, so a harness that never draws is not waited on forever.
+    className = 'working';
+    labelSource = 'scenario_exact';
+  } else if (idleAfterInterrupt(frame, bottomTail)) {
     className = 'idle_ready';
     labelSource = 'scenario_exact';
   } else if (GOAL_CHECK_AFTER_TURN.test(text) || (GOAL_BETWEEN_TURNS.test(text) && !running)) {

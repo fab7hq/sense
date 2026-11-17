@@ -489,7 +489,7 @@ test('a frame after the interrupt key that still shows work, or before it, keeps
   assert.equal(labelFrameDeterministic(frame('antigravity', 0, idle)).label_source, 'hook_exact', 'before the interrupt key');
   assert.equal(labelFrameDeterministic(frame('antigravity', 1, idle, 'hook')).label_source, 'hook_exact', 'a hook frame, not a settled one');
   assert.equal(labelFrameDeterministic({...frame('antigravity', 1, idle), scenario: 'plain_short_turn'}).label_source, 'hook_exact', 'another scenario');
-  assert.equal(labelFrameDeterministic(frame('grok', 1, ['', ''])).label_source, 'hook_exact', 'a blank screen shows nothing');
+  assert.equal(labelFrameDeterministic(frame('grok', 1, ['', ''])).class_name, 'working', 'a blank screen is still drawing');
 });
 
 test('a server error is tried again, and an answer after it counts', async () => {
@@ -600,4 +600,14 @@ test("frames and transcripts observed on the quick tier's small model are not la
   const conv = fs.readFileSync(res.conversationPath, 'utf8').trim().split('\n').map(l => JSON.parse(l));
   const runs = new Set(conv.map(r => r.scenario_id.split(':')[1]).filter(s => s.startsWith('observe-')).map(s => s.split('/')[0]));
   assert.deepEqual([...runs], ['observe-b']);
+});
+
+test('a blank pane is still drawing, whatever its hook says', () => {
+  for (const hookState of ['ready', 'turn_ended', null]) {
+    const blank = {schema: 'hostlab.observe.frame/1', harness: 'claude-code', scenario: 'cold_boot_idle', screen: {bottom_lines: ['', '  ']},
+                   hook: {hook_state: hookState}, pty: {ms_since_last_output: 80}};
+    const labeled = labelFrameDeterministic(blank);
+    assert.equal(labeled.class_name, 'working');
+    assert.equal(labeled.label_source, 'scenario_exact');
+  }
 });
