@@ -27,6 +27,8 @@ SOURCES = {
     "written": {"asks": INPUTS / "asks.jsonl", "out": ("teacher_ask.jsonl", "teacher_rule.jsonl"), "source": "teachers"},
     "cases": {"asks": CASES, "out": ("case_ask.jsonl", "case_rule.jsonl"), "source": "teachers"},
     "chosen": {"asks": LABELS / "chosen_ask.jsonl", "out": ("teacher_chosen_ask.jsonl", "teacher_chosen_rule.jsonl"), "source": "owner"},
+    # The owner's Asks as typed, with no chosen route: their route is read, not given.
+    "owner": {"asks": LABELS / "ask.jsonl", "out": ("owner_ask.jsonl", "owner_rule.jsonl"), "source": "owner"},
 }
 TEST_SHARE, CALIBRATION_SHARE = 0.25, 0.15
 

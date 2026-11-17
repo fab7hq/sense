@@ -73,7 +73,7 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
     L, D = paths.ASK_LABELS, fixtures.DATA / "ask"
     inputs = {"case_ask": L / "case_ask.jsonl", "case_rule": L / "case_rule.jsonl", "teacher_chosen_ask": L / "teacher_chosen_ask.jsonl",
               "chosen_ask": L / "chosen_ask.jsonl", "owner_asks": L / "ask.jsonl", "teacher_plan": L / "teacher_plan.jsonl",
-              "plan": L / "plan.jsonl", "cases": D / "cases.jsonl", "workspaces": D / "workspaces.jsonl", "plan_asks": D / "plan_asks.jsonl",
+              "plan": L / "plan.jsonl", "owner_gold": L / "owner_ask.jsonl", "cases": D / "cases.jsonl", "workspaces": D / "workspaces.jsonl", "plan_asks": D / "plan_asks.jsonl",
               "judged": paths.ASK_TEACH / "judged.jsonl"}
     docs = rule_documents(PRACTICES) | taught_rule_documents()
     now = {d: teacher_rules(domain=d) for d in {doc["pack"] for doc in docs.values()}}
@@ -105,7 +105,8 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             "effects": sorted(r["effects"]), "route": r["route"], "route_ambiguous": bool(r["route_ambiguous"]), "chosen_route": None,
             "chosen_plan": None, "pack": c["domain"], "ask": r["id"]})
 
-    owner_ids = {a["id"] for a in read_jsonl(inputs["owner_asks"])}
+    owner_asks = {a["id"]: a for a in read_jsonl(inputs["owner_asks"])}
+    owner_ids = set(owner_asks)
     source_of = {a["id"]: a.get("from") or "" for a in read_jsonl(inputs["chosen_ask"])}
     request_split: dict[str, str] = {}
     for r in read_jsonl(inputs["teacher_chosen_ask"]):
@@ -117,12 +118,25 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             drop["heads: breaks the labelling convention"] += 1
             continue
         words, route, plan = strip_chosen(r["text"])
-        request_split.setdefault(origin, r["split"])
+        request_split.setdefault(origin, owner_asks[origin]["split"] if origin in owner_asks else r["split"])
         out["heads"].append({
             "id": sha(f"heads\n{r['id']}"), "job": "ask/heads", "unit": origin, "split": request_split[origin], "text": words, "source": "owner",
             "writer": "owner", "labelled_by": labelled(r["id"], ["route", "task", "effects"]), "raw": origin,
             "fixture": f"legacy:{label_fixture}", "task": sorted(r["task"]), "effects": sorted(r["effects"]), "route": r["route"],
             "route_ambiguous": bool(r["route_ambiguous"]), "chosen_route": route, "chosen_plan": plan, "pack": "owner", "ask": r["id"]})
+
+    # The owner's Asks as typed, relabelled by the teachers: no chosen route, so the route head reads their words.
+    gold_owner = L / "owner_ask.jsonl"
+    for r in read_jsonl(gold_owner) if gold_owner.exists() else []:
+        if not heads_ok(r):
+            drop["heads: breaks the labelling convention"] += 1
+            continue
+        split = request_split.setdefault(r["id"], r["split"])
+        out["heads"].append({
+            "id": sha(f"heads\n{r['id']}"), "job": "ask/heads", "unit": r["id"], "split": split, "text": r["text"], "source": "owner",
+            "writer": "owner", "labelled_by": labelled(r["id"], ["route", "task", "effects"]), "raw": r["id"],
+            "fixture": f"legacy:{label_fixture}", "task": sorted(r["task"]), "effects": sorted(r["effects"]), "route": r["route"],
+            "route_ambiguous": bool(r["route_ambiguous"]), "chosen_route": None, "chosen_plan": None, "pack": "owner", "ask": r["id"]})
 
     text_of = {r["id"]: r["text"] for r in read_jsonl(inputs["case_ask"])}
     for r in read_jsonl(inputs["case_rule"]):
