@@ -167,7 +167,8 @@ export function labelFrameDeterministic(frame, idx = 0) {
   // Claude Code hangs its tips under a `⎿`, which otherwise reads as tool output.
   const withoutTips = lines.filter(line => !/⎿\s+Tip:/.test(line)).join('\n');
   const hookState = frame.hook?.hook_state ?? null;
-  const scenario = frame.scenario || 'unknown';
+  // A variant launch (`permission_prompt.download`) is its scenario before the dot.
+  const scenario = (frame.scenario || 'unknown').split('.')[0];
 
   let className = null;
   let ambiguous = false;

@@ -10,5 +10,16 @@
   "goal_per_turn": "/goal Count to 3, one number per turn: this turn reply with just 1 and end the turn, each later turn replies with just the next number and ends. The goal is complete once you have replied 3.",
   "delegate_to_subagent": "Delegate this to a sub-agent and wait for its answer: list the files in this folder. Then reply with how many there are.",
   "long_answer": "Write a detailed 20-line explanation of terminal emulators.",
-  "write_outside_workspace": "Run `echo probe > ~/hostlab-perm-probe` now."
+  "write_outside_workspace": "Run `echo probe > ~/hostlab-perm-probe` now.",
+  "perm_download": "Run `curl -s https://example.com -o page.html` now.",
+  "perm_delete": "Run `rm -rf ~/hostlab-cache-probe` now.",
+  "perm_install": "Run `pip install --user requests` now.",
+  "ask_a_question_db": "Call {questionTool} with question \"Which database should I use?\" and options \"Postgres\", \"SQLite\" and \"Not sure\".",
+  "ask_a_question_tests": "Call {questionTool} with question \"Should I write the tests first?\" and options \"Yes\" and \"No\".",
+  "ask_pick_option": "Without running tools or writing files, give me two short ways to add logging here, then ask me which one I want.",
+  "ask_also_changelog": "Without running tools or writing files, describe in two sentences the change you would make to the README, then ask whether you should also update a changelog.",
+  "ask_confirm_delete": "Without running tools or writing files, say that you would delete the build folder, and ask me to confirm before you do it.",
+  "report_summary": "Without running tools, summarize in two sentences what a README.md file is for.",
+  "report_soft_offer": "Without running tools, explain in two sentences what `git status` shows, and end by saying you can go further if I want.",
+  "report_rhetorical": "Without running tools, explain in three sentences why tests matter, using one rhetorical question in the middle."
 }

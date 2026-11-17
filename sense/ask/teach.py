@@ -37,7 +37,7 @@ TEACHERS = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium"}
 # Calls each teacher may make per round, as the owner capped them: the pilot, then its relabel with sharper instructions.
 # Later rounds build the full data set with no cap (the owner, 2026-11-13).
 # The owner's cap per teacher and round, on all its calls or on each kind of call.
-CALL_CAPS: dict[int, int | dict[str, int]] = {1: 30, 2: 20, 5: {"cases": 220, "label": 1000}}
+CALL_CAPS: dict[int, int | dict[str, int]] = {1: 30, 2: 20, 5: {"cases": 220, "label": 1000}, 6: 1400}
 # Asks a write call is shown so it writes different ones.
 AVOID = 40
 TIMEOUT_S = 900
@@ -291,18 +291,20 @@ def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) 
     return rows
 
 
-def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl", shard: tuple[int, int] = (0, 1)) -> int:
+def label(teacher: str, batch: int, round_: int = 1, asks: Path = INPUTS / "asks.jsonl", shard: tuple[int, int] = (0, 1),
+          only: set[str] | None = None, rule_ids: set[str] | None = None) -> int:
     """Labels the Asks in `asks` (the written ones, or the owner's in the private store) this teacher has not labelled
     against their domain's current rules, `batch` per call, until none is left or the cap. A shard `(i, n)` takes every
     n-th Ask from the i-th, so n processes can label one file side by side."""
     readings = readings_path(teacher, round_)
-    todo = [a for k, a in enumerate(read_jsonl(asks)) if k % shard[1] == shard[0]]
+    todo = [a for k, a in enumerate(a for a in read_jsonl(asks) if only is None or a["id"] in only) if k % shard[1] == shard[0]]
     by_domain: dict[str | None, list[dict[str, Any]]] = {}
     for a in todo:
         by_domain.setdefault(a.get("domain"), []).append(a)
     labelled = 0
     for domain, todo in by_domain.items():
-        labelled += label_part(teacher, batch, round_, readings, teacher_rules(domain=domain), todo)
+        rules = {k: v for k, v in teacher_rules(domain=domain).items() if rule_ids is None or k in rule_ids}
+        labelled += label_part(teacher, batch, round_, readings, rules, todo)
     return labelled
 
 
@@ -370,6 +372,8 @@ def main() -> None:
     lb.add_argument("--round", type=int, default=1)
     lb.add_argument("--asks", type=Path, default=INPUTS / "asks.jsonl")
     lb.add_argument("--shard", default="0/1", help="i/n: every n-th Ask from the i-th")
+    lb.add_argument("--only", type=Path, help="A JSON list of the Ask ids to read; others are skipped")
+    lb.add_argument("--rules", help="Comma-separated rule ids: ask about these rules only")
     ag = sub.add_parser("agreement")
     ag.add_argument("--round", type=int, default=1)
     args = parser.parse_args()
@@ -383,7 +387,10 @@ def main() -> None:
     elif args.cmd == "write":
         print(json.dumps({"written": len(write(args.teacher, args.domain, args.focus, args.n, args.round)), "calls": calls_made(args.teacher, args.round)}))
     elif args.cmd == "label":
-        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round, args.asks, tuple(map(int, args.shard.split("/")))), "calls": calls_made(args.teacher, args.round)}))
+        only = set(json.loads(args.only.read_text())) if args.only else None
+        rule_ids = set(args.rules.split(",")) if args.rules else None
+        print(json.dumps({"labelled": label(args.teacher, args.batch, args.round, args.asks, tuple(map(int, args.shard.split("/"))), only, rule_ids),
+                          "calls": calls_made(args.teacher, args.round)}))
     else:
         print(json.dumps(agreement_report(args.round), indent=1))
 
