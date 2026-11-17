@@ -37,21 +37,24 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 
 
-def parts(source: str, workdir: Path) -> dict[str, Any]:
+def agreed_rules(source: str) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, dict[str, bool]], dict[str, set[str]]]:
+    """A source's Asks, their readings, what the readings agree on per rule, and the rules each Ask is judged on."""
     asks = {a["id"]: a for a in read_jsonl(SOURCES[source]["asks"])}
     rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
     readings = all_readings(set(asks), {a: rules_of[x.get("domain")] for a, x in asks.items()})
+    agreed = {a: packet(rs, sorted(rules_of[asks[a].get("domain")]))["agreed"]["rules"] for a, rs in readings.items()}
+    return asks, readings, agreed, {a: set(rules_of[x.get("domain")]) for a, x in asks.items()}
+
+
+def parts(source: str, workdir: Path) -> dict[str, Any]:
+    asks, readings, agreed, rules_on = agreed_rules(source)
     judged = {}
     for d in read_jsonl(JUDGED) if JUDGED.exists() else []:
         judged.setdefault(d["ask"], set()).add(d["item"])
-    cases = {c["id"]: c for c in read_jsonl(CASES)} if source == "cases" else {}
     rule_items: dict[str, list[dict[str, Any]]] = {}
     heads: list[dict[str, Any]] = []
-    agreed: dict[str, dict[str, bool]] = {}
     for ask, rs in readings.items():
-        rules = rules_of[asks[ask].get("domain")]
-        p = packet(rs, sorted(rules))
-        agreed[ask] = p["agreed"]["rules"]
+        p = packet(rs, sorted(rules_on[ask]))
         done = judged.get(ask, set())
         for rule in p["split"].get("rules", {}):
             if f"rule:{rule}" not in done:
@@ -60,6 +63,12 @@ def parts(source: str, workdir: Path) -> dict[str, Any]:
         if open_heads:
             heads.append({"ask": ask, "text": asks[ask]["text"], "agreed": {k: v for k, v in p["agreed"].items() if k != "rules"},
                           "split": open_heads})
+    # Calibration Asks come from the written cases as well: every rule has agreed Asks there, of both sides, while a
+    # source such as the owner's own Asks may hold none that a rule applies to.
+    cases = {c["id"]: c for c in read_jsonl(CASES)}
+    if source != "cases":
+        case_asks, _, case_agreed, _ = agreed_rules("cases")
+        asks, agreed = {**case_asks, **asks}, {**case_agreed, **agreed}
     pack = {r: v["pack"] for r, v in teacher_rules().items()}
     calib: dict[str, dict[str, bool]] = {}
     made = []
@@ -68,11 +77,12 @@ def parts(source: str, workdir: Path) -> dict[str, Any]:
         applies = sorted(a for a, g in agreed.items() if g.get(rule) and cases.get(a, {}).get("rule") != rule)
         own = sorted(a for a, g in agreed.items() if g.get(rule) is False and cases.get(a, {}).get("rule") == rule and cases[a].get("intent") == "near_miss")
         negatives = sorted(a for a, g in agreed.items() if g.get(rule) is False and (cases.get(a, {}).get("domain") or asks[a].get("domain")) == pack.get(rule))
+        others = [x for x in negatives if x not in own]
         k = -(-len(rows) // PART)
         for i in range(k):
             cal = ({a: True for a in rng.sample(applies, min(CALIBRATION["applies"], len(applies)))}
                    | {a: False for a in rng.sample(own, min(CALIBRATION["own_near_misses"], len(own)))}
-                   | {a: False for a in rng.sample([x for x in negatives if x not in own], min(CALIBRATION["pack_negatives"], len(negatives)))})
+                   | {a: False for a in rng.sample(others, min(CALIBRATION["pack_negatives"], len(others)))})
             part = rows[i::k] + [{"ask": a, "text": asks[a]["text"]} for a in cal]
             rng.shuffle(part)
             name = f"rule-{rule}-{i}.jsonl"
