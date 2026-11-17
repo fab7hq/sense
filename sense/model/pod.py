@@ -28,9 +28,9 @@ mkdir -p out
 nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv -l 30 > out/gpu.log 2>&1 &
 GPU=$!
 if [ "${1:-}" = "smoke" ]; then STEPS="--max-steps 5"; TAG=smoke; else STEPS=""; TAG=run; fi
-python -m sense.model.train state snapshots/state/labels --save out/state.$TAG.pt --out out/state.$TAG.json $STEPS > out/state.$TAG.log 2>&1 &
-python -m sense.model.train ask snapshots/ask/labels --save out/ask.$TAG.pt --out out/ask.$TAG.json $STEPS > out/ask.$TAG.log 2>&1 &
-python -m sense.model.train ask snapshots/ask/labels --full --save out/ask-full.$TAG.pt --out out/ask-full.$TAG.json $STEPS > out/ask-full.$TAG.log 2>&1 &
+python -m sense.model.train state snapshots/state --save out/state.$TAG.pt --out out/state.$TAG.json $STEPS > out/state.$TAG.log 2>&1 &
+python -m sense.model.train ask snapshots/ask --save out/ask.$TAG.pt --out out/ask.$TAG.json $STEPS > out/ask.$TAG.log 2>&1 &
+python -m sense.model.train ask snapshots/ask --full --save out/ask-full.$TAG.pt --out out/ask-full.$TAG.json $STEPS > out/ask-full.$TAG.log 2>&1 &
 fail=0; for job in $(jobs -p); do [ "$job" = "$GPU" ] || wait "$job" || fail=1; done
 kill "$GPU" 2>/dev/null || true
 tail -n 2 out/*.$TAG.log
