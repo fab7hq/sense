@@ -52,9 +52,11 @@ def held_out_cells(rows: list[dict[str, Any]], gaps: dict[str, list[str]], need:
             seen = {texts[id(r)] for r in mine if split(r) == "train"}
             held = [r for r in mine if split(r) == "test" and texts[id(r)] not in seen]
             latest = [r for r in held if r["frame"]["host_version"] == newest]
-            out = {"screens"} if len(latest) < need["screens"] else set()
-            out |= {s for s in states if sum(r["class_name"] == s for r in latest) < need["gap"]}
-            return out | ({"fresh"} if sum(r["frame"]["scenario"] in FRESH_SCENARIOS for r in held) < need["fresh"] else set())
+            # Counted as coverage counts them: each text once.
+            out = {"screens"} if len({texts[id(r)] for r in latest}) < need["screens"] else set()
+            out |= {s for s in states if len({texts[id(r)] for r in latest if r["class_name"] == s}) < need["gap"]}
+            fresh = {texts[id(r)] for r in held if r["frame"]["scenario"] in FRESH_SCENARIOS}
+            return out | ({"fresh"} if len(fresh) < need["fresh"] else set())
 
         cells: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in mine:
@@ -67,8 +69,11 @@ def held_out_cells(rows: list[dict[str, Any]], gaps: dict[str, list[str]], need:
                 continue
             group = cells[sid]
             on_newest = [r for r in group if r["frame"]["host_version"] == newest]
-            helps = ("screens" in wanted and on_newest) or any(r["class_name"] in wanted for r in on_newest) or (
-                "fresh" in wanted and any(r["frame"]["scenario"] in FRESH_SCENARIOS for r in group))
+            seen = {texts[id(r)] for r in mine if split(r) in ("train", "test")}
+            new = [r for r in group if texts[id(r)] not in seen]
+            new_newest = [r for r in new if r["frame"]["host_version"] == newest]
+            helps = ("screens" in wanted and new_newest) or any(r["class_name"] in wanted for r in new_newest) or (
+                "fresh" in wanted and any(r["frame"]["scenario"] in FRESH_SCENARIOS for r in new))
             if helps:
                 moved.add(sid)
     return moved

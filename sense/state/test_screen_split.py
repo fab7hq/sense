@@ -39,3 +39,14 @@ def test_a_known_cell_keeps_its_split_and_only_new_cells_are_walked():
     again = held_out_cells(more, gaps={"agy": ["waiting_permission"]}, need={"screens": 80, "gap": 60, "fresh": 0}, text=LINE, known=known)
     assert not (again & set(known)), "a known cell is never moved"
     assert again, "a raised need takes new cells"
+
+
+def test_a_screen_shown_many_times_counts_once_toward_what_test_needs():
+    same = lambda run: [{**frame("agy", "1.5", "permission_prompt", run, "waiting_permission", 0),
+                         "frame": {**frame("agy", "1.5", "permission_prompt", run, "waiting_permission", 0)["frame"], "lines": ["one dialog"]}}
+                        for _ in range(30)]
+    rows = [r for run in ("a", "b") for r in same(run)] + cells(12)
+    moved = held_out_cells(rows, gaps={"agy": ["waiting_permission"]}, need={"screens": 1, "gap": 20, "fresh": 0}, text=LINE)
+    held = {LINE(r) for r in rows if r["class_name"] == "waiting_permission"
+            and (r["scenario_id"] in moved or scenario_split_bucket(r["scenario_id"]) == "test")}
+    assert len(held) >= 20, "thirty frames of one dialog are one screen"

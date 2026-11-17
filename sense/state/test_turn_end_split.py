@@ -45,3 +45,11 @@ def test_rows_the_build_leaves_out_do_not_fill_test():
     out = assign_splits(rows, need=3, dropped=lambda source: source.startswith("quick-"))
     kept_test = [r for r in out if r["split"] == "test" and r["from"].startswith("e2e-")]
     assert sum(r["asks"] for r in kept_test) >= 3 and sum(not r["asks"] for r in kept_test) >= 3
+
+
+def test_test_takes_transcripts_while_it_holds_too_few_entries():
+    rows = [reply("antigravity", i % 2 == 0, f"observe:observe-20261117T000000Z/antigravity-80x24-l{i}/transcript.jsonl") for i in range(40)]
+    entries = {f"observe-20261117T000000Z/antigravity-80x24-l{i}": {f"entry {i} {k}" for k in range(3)} for i in range(40)}
+    out = assign_splits(rows, need=1, entries=entries, need_entries=12)
+    test_units = {r["from"].split(":", 1)[1].rsplit("/", 1)[0] for r in out if r["split"] == "test"}
+    assert sum(len(entries[u]) for u in test_units) >= 12
