@@ -168,3 +168,20 @@ def test_the_teachers_schemas_come_from_their_fixture_files():
     assert labels["items"]["properties"]["rules"]["items"]["enum"] == ["practice.kiss", "practice.yagni"]
     assert labels["items"]["properties"]["route"]["enum"] == ["direct", "plan", "goal", "review"]
     assert T.cases_schema(10)["properties"]["applies"]["maxItems"] == 10
+
+
+def test_route_requests_join_the_written_cases_under_their_kind(tmp_path, monkeypatch):
+    import json
+    import sense.ask.teach as T
+    asked = []
+
+    def answer(teacher, prompt, schema, kind, round_):
+        asked.append(prompt)
+        return {"requests": [f"req {len(asked)} a", f"req {len(asked)} b"]}, f"c_{len(asked)}"
+    monkeypatch.setattr(T, "ask_teacher", answer)
+    path = tmp_path / "cases.jsonl"
+    assert T.write_routes("codex", "machine-learning", "review", calls=2, n=2, path=path) == 4
+    assert T.write_routes("codex", "machine-learning", "review", calls=2, n=2, path=path) == 0
+    rows = [json.loads(l) for l in path.read_text().splitlines()]
+    assert {r["rule"] for r in rows} == {"route:review"} and len({r["call"] for r in rows}) == 2
+    assert "- req 1 a" in asked[1] and "review of existing work" in asked[0]

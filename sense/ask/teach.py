@@ -278,6 +278,40 @@ def write_cases(teacher: str, domain: str, calls: int, n: int = 10, path: Path =
     return written
 
 
+# Each kind of route a written request is for, worded from the labelling convention (data/ask/label.md).
+ROUTE_KINDS = {
+    "plan": "Bounded work with effects that should be planned and approved before it is built, where the person does not ask "
+            "to start at once: a feature, a migration, a redesign, a new pipeline. It asks for the work, not only for a document.",
+    "review": "A review of existing work without changing it: a pull request, a diff, a module, a config, a design, or an "
+              "experiment's results.",
+    "goal": "A continuing objective with an end condition the agent works toward over many steps: until the suite passes, "
+            "through its done-criteria, keep going until a number is reached, or implement a named plan.",
+    "goal_list": "A request that lists two or more separate items to implement in one go, as a numbered or bulleted list or "
+                 "several items in one sentence, so the agent carries them through as one objective.",
+}
+
+
+def write_routes(teacher: str, domain: str, kind: str, calls: int, n: int = 10, path: Path = CASES, round_: int = 6) -> int:
+    """Requests of one route kind in `domain`, until this teacher has made `calls` calls for it; they join the written
+    cases under the rule `route:<kind>`, so their split follows their call as every case's does."""
+    world = json.loads((INPUTS / "worlds.json").read_text(encoding="utf-8"))[domain]
+    key = f"route:{kind}"
+    written = 0
+    while True:
+        have = list(read_jsonl(path)) if path.exists() else []
+        if len({r["call"] for r in have if r["rule"] == key and r["domain"] == domain and r["written_by"].startswith(teacher + ":")}) >= calls:
+            return written
+        avoid = "\n".join([f"- {r['text']}" for r in have if r["rule"] == key and r["domain"] == domain][-AVOID:]) or "- (none yet)"
+        prompt = fixtures.prompt("ask", "write_routes", domain=domain, world=world, n=n, meaning=ROUTE_KINDS[kind], avoid=avoid)
+        answer, call = ask_teacher(teacher, prompt, write_schema(n), "routes", round_)
+        seen = {r["id"] for r in have}
+        rows = [{"id": ask_id(t), "text": t, "domain": domain, "rule": key, "intent": "route", "call": call,
+                 "written_by": f"{teacher}:{TEACHERS[teacher]}", "at": now()}
+                for t in (" ".join(x.split()) for x in answer["requests"]) if t and ask_id(t) not in seen]
+        append(path, rows)
+        written += len(rows)
+
+
 def write(teacher: str, domain: str, focus_index: int, n: int, round_: int = 1) -> list[dict[str, Any]]:
     focus = json.loads((INPUTS / "focus.json").read_text(encoding="utf-8"))[focus_index]
     written = list(read_jsonl(INPUTS / "asks.jsonl")) if (INPUTS / "asks.jsonl").exists() else []
@@ -362,6 +396,12 @@ def main() -> None:
     ex.add_argument("--teacher", choices=TEACHERS, required=True)
     ex.add_argument("--domain", required=True)
     ex.add_argument("--n", type=int, default=6)
+    rt = sub.add_parser("routes")
+    rt.add_argument("--teacher", choices=TEACHERS, required=True)
+    rt.add_argument("--domain", required=True)
+    rt.add_argument("--kind", choices=sorted(ROUTE_KINDS), required=True)
+    rt.add_argument("--calls", type=int, required=True, help="calls for this kind and domain from this teacher")
+    rt.add_argument("--n", type=int, default=10)
     w = sub.add_parser("write")
     w.add_argument("--teacher", choices=TEACHERS, required=True)
     w.add_argument("--domain", required=True)
@@ -385,6 +425,8 @@ def main() -> None:
     elif args.cmd == "cases":
         only = set(args.rules.split(",")) if args.rules else None
         print(json.dumps({"written": write_cases(args.teacher, args.domain, args.calls, args.n, only=only, round_=args.round)}))
+    elif args.cmd == "routes":
+        print(json.dumps({"written": write_routes(args.teacher, args.domain, args.kind, args.calls, args.n)}))
     elif args.cmd == "examples":
         print(json.dumps({"written": write_examples(args.teacher, args.domain, args.n)}))
     elif args.cmd == "write":
