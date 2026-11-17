@@ -56,7 +56,7 @@ Test: does this work handle data from outside the program, or touch login, permi
 ## practice.answer_only — Answer Only
 Test: does the request ask a question, explanation, review or diagnosis, and ask for no change?
 - True: explain, why, how, is it, review, find the cause, report, without asking for edits, commits or state-changing commands.
-- False: any change asked (fix, edit, add, write a file, commit, run a migration or deploy); "find out why and fix it".
+- False: any change asked (fix, edit, add, write a file, commit, run a migration or deploy); "find out why and fix it"; a command or listing to run and show (list the files in a folder, run git log and paste it): that is an operation, not a question.
 
 ## practice.data_lineage — Data Lineage
 Test: does this work build or change a training set, record what a run used, or trace a model back to its data and code?
@@ -304,9 +304,9 @@ Test: does this work add, change or check the alerts, heartbeats, health checks 
 - False: alerts for jobs that do not trade (a hyperopt run, a filings or events importer, a scoring API, a report UI's health endpoint); work that says to leave alerts alone; showing a mismatch on a page or blocking exposure with no alert (reconciliation); naming the metrics for a rollback decision (go_live); dashboards, plots and log columns.
 
 ## practice.order_lifecycle — Order Lifecycle
-Test: does this work track orders after they are sent: their acks, fills, partial fills, cancels, rejects, expiries, amendments, or the protective orders tied to a position?
-- True: order state machines and fill or status handlers; partial fills and residuals; rejects treated as terminal; cancel-replace and amends; keeping one protective stop sized to the open quantity; detecting working orders cancelled outside the bot; keeping or rebuilding the state of orders already sent across a crash, restart or reconnect, including exits that end up duplicated or orphaned; locks that stop overlapping runs racing on the same orders.
-- False: a retry or resend that only reuses the same ID and looks the order up first, even for a stop order (that is idempotent_orders); halt, panic, flatten and cancel-all commands (kill_switch); per-order checks before sending (pretrade_limits); a loss guard blocking new entries; latency metrics, reports and displays built from stored orders; simulated orders in a backtest; sizing and stop placement (position_sizing).
+Test: does this work deal with orders after they are sent: their acks, fills, partial fills, cancels, rejects, expiries, amendments, status, or the stop orders tied to a position?
+- True: order state machines and fill or status handlers; partial fills and residuals, including a risk or exposure sum that must count the unfilled part; rejects treated as terminal; cancel-replace and amends; attaching or sizing a stop-loss or take-profit to an entry or its fill; keeping one protective stop sized to the open quantity; detecting working orders cancelled outside the bot; keeping or rebuilding the state of orders already sent across a crash, restart or reconnect, including exits that end up duplicated or orphaned; mapping or showing an order's status, fills and execution IDs; persisting what an order was sent with (at submit or amend); locks that stop overlapping runs racing on the same orders.
+- False: a retry or resend that only reuses the same ID and looks the order up first (that is idempotent_orders); halt, panic, flatten and cancel-all commands (kill_switch); a portfolio guard that only decides new trades; latency metrics and reports over many stored orders; simulated orders in a backtest; sizing new entries (position_sizing).
 
 ## practice.out_of_sample — Out-of-Sample
 Test: does this work judge whether a finished trading strategy, or a model whose output it trades, works on data it was not built or tuned on, or make the call to trade it?
