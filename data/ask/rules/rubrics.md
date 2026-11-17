@@ -100,8 +100,8 @@ Test: does this work create or change train, validation and test splits, or add 
 
 ## practice.session_time — Sessions and Time
 Test: would a wrong timezone, session, calendar or bar boundary change this work's result?
-- True: resampling into bars, daily or session boundaries, trading hours, market calendars and holidays, timezone conversion, aligning timestamps across sources, clock drift in timestamps.
-- False: timestamps that are only carried or logged; a date range given only as a filter where the boundary does not matter; work with no time handling.
+- True: resampling into bars, daily or session boundaries, trading hours, market calendars and holidays a strategy runs by, timezone conversion that feeds a result, aligning timestamps across sources, the timing of funding, settlement or rebalances, a live feed or job that must run through the market's hours.
+- False: formatting or displaying timestamps; the age, staleness or order of quotes and ticks (that is stale_data); printing calendar dates already loaded; timestamps that are only carried or logged; a date range given only as a filter where the boundary does not matter; work with no time handling.
 
 ## practice.hyrum — Compatibility
 Test: does this work change, remove or rename something existing that other code, people or tools use?
@@ -159,9 +159,9 @@ Test: does the request ask to review a change (a diff, branch, pull request, com
 - False: tracing a reported failure, a defect the request already names, or a surprising number (an orphaned hedge leg, a missed alert, an acceptance rate that jumped, slow inference after export) when no change, plan or design is put under review, even when worded "review" or "look over": that is occam or confirmation_bias. Auditing existing code, configs or metrics that no change, plan or design puts under review ("check X for future-peeking", "is this computed as the doc defines"). Reading results to judge whether a strategy or model met its criteria (confirmation_bias); writing a plan or design; building a feature named review; a question about how code works.
 
 ## practice.restructure — Restructure Without Changing Behaviour
-Test: does the request change the structure of working code while meaning to keep what it does?
-- True: refactor, rename, extract, inline, split or move code or tests; convert a style (class to hooks, callbacks to async); port to another language, framework or library; all with no new behaviour asked. Also: removing an old helper and moving its callers onto what replaces it; making two paths (live and backtest, training and serving) share one helper so they compute the same way, even when that removes a small drift between them. A rename of something others use is hyrum as well.
-- False: work aimed at speed, memory, allocations or caching, even with outputs pinned identical (that is knuth), unless it is done as a port as above; a port or move that also asks for new behaviour (a warmup rule, NaN handling, deterministic resume); a dependency upgrade with the fixes it needs (dependency_change); moving data, records, docs or example files rather than code; schema changes; exporting a model; deleting code nothing uses; changing a default on purpose; writing tests; questions.
+Test: does the request change how working code is built while meaning to keep what it does?
+- True: refactor, rename, extract, inline, split or move code or tests; convert a style (class to hooks, callbacks to async); port to another language, framework, library or runtime (PyTorch to TensorRT), including a port that also guards an edge case; a speed-up or rewrite that must keep the outputs exactly (knuth as well); moving code into a new service, or a plan of such a move; removing an old helper and moving its callers onto what replaces it; making two paths share one helper so they compute the same way. A rename of something others use is hyrum as well.
+- False: a change to what callers pass or get (a renamed prop that also takes other arguments: that is hyrum); a dependency upgrade with the fixes it needs (dependency_change); moving data, records, docs or example files rather than code; schema changes; deleting code nothing uses; changing a default on purpose; writing tests; questions.
 
 ## practice.unintended_consequences — Hard to Undo
 Test: does this work change stored data or its schema, deploy or release, change shared infrastructure or cloud resources, or delete files or records that git cannot bring back?
@@ -309,9 +309,9 @@ Test: does this work track orders after they are sent: their acks, fills, partia
 - False: a retry or resend that only reuses the same ID and looks the order up first, even for a stop order (that is idempotent_orders); halt, panic, flatten and cancel-all commands (kill_switch); per-order checks before sending (pretrade_limits); a loss guard blocking new entries; latency metrics, reports and displays built from stored orders; simulated orders in a backtest; sizing and stop placement (position_sizing).
 
 ## practice.out_of_sample — Out-of-Sample
-Test: does this work judge whether a finished trading strategy, or a model whose output it trades, works on data it was not built or tuned on, or decide whether to trade it?
-- True: running a frozen strategy on held-out or later data; walk-forward or rolling retrain-and-test; checking whether a reported test stayed untouched (rules changed after seeing results, a holdout used during selection); a go, keep or retire decision; whether a strategy picked from many tries on the same period should be shipped or trusted.
-- False: searching or tuning parameters, even when the request asks for a validation split (that is overfitting); comparing variants to pick one for further research, with no test on unseen data asked; carrying out a decision already made (copying a chosen config to live is go_live); models that do not trade, such as ETA, demand or lead-scoring models (frozen_test, leakage); data prep for a holdout; renaming result columns.
+Test: does this work judge whether a finished trading strategy, or a model whose output it trades, works on data it was not built or tuned on, or make the call to trade it?
+- True: running a frozen strategy on held-out or later data; walk-forward or rolling retrain-and-test; a search that reserves a final holdout for the chosen setting; checking whether a reported test stayed untouched (rules changed after seeing results, a holdout used during selection); a go, keep or retire decision; taking a picked parameter set or a paper-tested bot live, which is the call to trade it (go_live too).
+- False: judging how a search picked its winner and which settings to look at next, with no unseen data (that is overfitting); comparing variants to pick one for further research; models that do not trade, such as ETA, demand or lead-scoring models (frozen_test, leakage); data prep for a holdout; renaming result columns.
 
 ## practice.overfitting — Overfitting
 Test: does this work search or tune strategy parameters or variants, or judge a pick made that way?
