@@ -46,7 +46,9 @@ def agreed_rules(source: str) -> tuple[dict[str, dict[str, Any]], dict[str, list
     return asks, readings, agreed, {a: set(rules_of[x.get("domain")]) for a, x in asks.items()}
 
 
-def parts(source: str, workdir: Path) -> dict[str, Any]:
+def parts(source: str, workdir: Path, draw: int = 0) -> dict[str, Any]:
+    """`draw` picks another set of calibration Asks, for parts judged again after their rubric changed: a rubric
+    tightened on one set's misses is checked on Asks it was not tightened on."""
     asks, readings, agreed, rules_on = agreed_rules(source)
     judged = {}
     for d in read_jsonl(JUDGED) if JUDGED.exists() else []:
@@ -73,7 +75,7 @@ def parts(source: str, workdir: Path) -> dict[str, Any]:
     calib: dict[str, dict[str, bool]] = {}
     made = []
     for rule, rows in sorted(rule_items.items()):
-        rng = random.Random(rule)
+        rng = random.Random(f"{rule}:{draw}" if draw else rule)
         applies = sorted(a for a, g in agreed.items() if g.get(rule) and cases.get(a, {}).get("rule") != rule)
         own = sorted(a for a, g in agreed.items() if g.get(rule) is False and cases.get(a, {}).get("rule") == rule and cases[a].get("intent") == "near_miss")
         negatives = sorted(a for a, g in agreed.items() if g.get(rule) is False and (cases.get(a, {}).get("domain") or asks[a].get("domain")) == pack.get(rule))
@@ -150,13 +152,14 @@ def main() -> None:
     p = sub.add_parser("parts")
     p.add_argument("source", choices=SOURCES)
     p.add_argument("workdir", type=Path)
+    p.add_argument("--draw", type=int, default=0, help="Another set of calibration Asks, for parts judged again")
     c = sub.add_parser("check")
     c.add_argument("workdir", type=Path)
     c.add_argument("parts", nargs="+")
     c.add_argument("--append", action="store_true")
     args = parser.parse_args()
     if args.cmd == "parts":
-        print(json.dumps(parts(args.source, args.workdir), indent=1))
+        print(json.dumps(parts(args.source, args.workdir, args.draw), indent=1))
     else:
         results = [check(args.workdir, name, args.append) for name in args.parts]
         print("\n".join(json.dumps(r) for r in results))

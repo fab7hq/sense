@@ -41,7 +41,7 @@ Test: do the request's own words set a limit on how the work is done?
 ## practice.assumptions — Unstated Choices
 Test: does the request leave the agent choices to make that change what the person gets?
 - True: a feature, pipeline, migration, job, experiment or fix whose design or behaviour is not fully pinned down: how to stay compatible, which approach or model, which rows or users, what the edge cases do, what the pass criteria or done condition are, how something is sized or scheduled. True even when the request gives many details, as long as a choice with a visible effect is still the agent's to make.
-- False: the request pins the change down completely (an exact edit, rename, value, command or file); a question with one clear answer; a check or lookup; the only open details are mechanical ones with no visible effect.
+- False: the request pins the change down completely (an exact edit, rename, value, command or file); a fix of a named failing test, error or crash, where the test or the error says what done is; a feature or upgrade whose numbers, approach and checks the request gives (5 attempts per 15 minutes with the existing Redis helper; lint and typecheck still pass); a question with one clear answer; a check or lookup; the only open details are mechanical ones with no visible effect.
 
 ## practice.follow_patterns — Follow Repo Patterns
 Test: does this work add another instance of a kind the repo already has, or name one to copy?
@@ -85,7 +85,7 @@ Test: does this work write a labelling guide, label or relabel rows, or merge la
 
 ## practice.ninety_ninety — Plan in Small Checked Steps
 Test: does the request ask for a plan, design or breakdown, or for a feature that spans several modules or services?
-- True: plan, design, spec, breakdown, roadmap, migration plan; a change that clearly crosses several modules, services or layers.
+- True: plan, design, spec, breakdown, roadmap, migration plan; a request to walk through or show the approach, the math or the proposed changes before editing; a change that clearly crosses several modules, services or layers, or builds a component with several parts (a seed, a worker cap and resume for a search; a suite with per-query comparison and a regression rule; metrics rebuilt by several breakdowns).
 - False: a focused change in one place; questions; reviews; one operation.
 
 ## practice.data_validation — Data Validation
