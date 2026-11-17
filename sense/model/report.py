@@ -26,7 +26,7 @@ from sense.model.state_cases import latency_ms, rate, state_report
 from sense.ask.rules import CONVENTION_RULE_IDS, PRACTICES, convention_rules, rule_documents, taught_rule_documents
 from sense.model.bundle import XsBundle
 from sense.model.rows import ask_rows, document_rows, memory_term
-from sense.model.train import TEST_SAMPLE, AskData, average_precision
+from sense.model.train import TEST_SAMPLE, AskData, average_precision, plan_key
 
 NONE_KINDS = ("new_plan", "shares_words", "unrelated")
 NAMED_KINDS = ("names_plan", "continues")
@@ -247,7 +247,7 @@ def plan_cases(snapshot: Path) -> list[dict[str, Any]]:
     """Each test Ask with the plan list its workspace had, its case kind and where it came from."""
     path = snapshot / "rows" / "plan.jsonl"
     return [{"text": r["text"], "case": r["case"], "source": r["source"], "candidates": [c["text"] for c in r["candidates"]],
-             "belongs": [c["slug"] == r["plan"] for c in r["candidates"]]} for r in (read_jsonl(path) if path.exists() else []) if r["split"] == "test"]
+             "belongs": [plan_key(c) == r["plan"] for c in r["candidates"]]} for r in (read_jsonl(path) if path.exists() else []) if r["split"] == "test"]
 
 
 def outcome(chosen: int | None, case: dict[str, Any]) -> str:

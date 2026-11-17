@@ -165,8 +165,6 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             groups[r["ask"]].append(r)
         for ask, rs in groups.items():
             first = rs[0]
-            ws = workspaces.get(first.get("workspace", ""), {})
-            project = ws.get("project", "").split(" — ")[0].strip() or None
             belongs = [x["plan"] for x in rs if x["belongs"]]
             unit = first.get("workspace") or first.get("from") or ask
             writer = plan_writer.get(ask, {}).get("written_by") if source == "written" else "owner"
@@ -177,7 +175,8 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
                 "id": sha(f"plan\n{ask}"), "job": "ask/plan", "unit": unit, "split": first["split"], "text": first["text"], "source": source,
                 "writer": writer, "labelled_by": ["teachers"] if source == "written" else ["harness"], "raw": unit,
                 "fixture": f"legacy:{plan_fixture}", "ask": ask, "workspace": unit,
-                "candidates": [{"slug": x["plan"], "project": project, "path": f"plans/{x['plan']}/plan.md", "text": x["candidate"]} for x in rs],
+                "candidates": [{"slug": x["plan"].split("/")[-1], "project": x["plan"].split("/")[0] if "/" in x["plan"] else None,
+                                "path": f"plans/{x['plan']}/plan.md", "text": x["candidate"]} for x in rs],
                 "plan": belongs[0] if belongs else None, "case": first.get("case") or ("continues" if belongs else "unrelated")})
 
     # A text trains one job and is held out in another: the held-out row goes (leakage across jobs).

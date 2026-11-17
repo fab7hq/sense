@@ -29,7 +29,7 @@ READINGS = PRIVATE / "plan-readings"
 SPLITS = ASK_SPLITS / "teacher_workspaces.jsonl"
 NONE = "none"
 PARAGRAPH_CHARS = 300
-ROUND = 3
+ROUND = 6
 
 
 def digest_id(prefix: str, *parts: str) -> str:
@@ -37,8 +37,20 @@ def digest_id(prefix: str, *parts: str) -> str:
 
 
 def candidate(plan: dict[str, str]) -> str:
-    """`<slug>: <title>: <first paragraph>`, the paragraph cut to 300 characters, as RingFrame lists a plan."""
-    return f"{plan['slug']}: {plan['title']}: {' '.join(plan['paragraph'].split())[:PARAGRAPH_CHARS]}"
+    """`<slug>: <title>: <first paragraph>`, the paragraph cut to 300 characters, as RingFrame lists a plan; a plan of a
+    workspace's project (`plans/<project>/<slug>/`) is `<project> / <slug>: …`, so its project tells it from a plan of
+    the same name elsewhere."""
+    head = f"{plan['project']} / {plan['slug']}" if plan.get("project") else plan["slug"]
+    return f"{head}: {plan['title']}: {' '.join(plan['paragraph'].split())[:PARAGRAPH_CHARS]}"
+
+
+def plan_key(plan: dict[str, str]) -> str:
+    """A plan's name in its workspace: `<project>/<slug>` when the workspace has projects."""
+    return f"{plan['project']}/{plan['slug']}" if plan.get("project") else plan["slug"]
+
+
+def plan_path(plan: dict[str, str]) -> str:
+    return f"plans/{plan['project']}/{plan['slug']}/plan.md" if plan.get("project") else f"plans/{plan['slug']}/plan.md"
 
 
 def kinds() -> dict[str, str]:
@@ -64,6 +76,21 @@ def label_prompt(ws: dict[str, Any], asks: list[str]) -> str:
     listed = "\n".join(f"- {candidate(p)}" for p in ws["plans"])
     items = "\n\n".join(f"=== {i} ===\n{a}" for i, a in enumerate(asks))
     return fixtures.prompt("ask", "label_plan", plans=listed, asks=items)
+
+
+def write_workspace_multi(teacher: str, domain: str, n: int, projects: int = 3, round_: int = 6) -> dict[str, Any]:
+    """A workspace of several projects, its plans under `plans/<project>/<plan>/`."""
+    avoid = [w["project"].split(":")[0] for w in rows(WORKSPACES) if w["domain"] == domain]
+    prompt = fixtures.prompt("ask", "write_workspace_multi", domain=domain, description=packs()[domain], n=n, projects=projects,
+                             avoid="; ".join(avoid) or "none yet")
+    answer, call = ask_teacher(teacher, prompt, fixtures.schema("ask", "write_workspace_multi", projects=projects), "workspace", round_)
+    plans = list({(p["slug"].strip(), pr["name"].strip()): {**{k: p[k].strip() for k in p}, "project": pr["name"].strip()}
+                  for pr in answer["projects"] for p in pr["plans"]}.values())
+    ws = {"id": digest_id("ws_", answer["workspace"]), "project": answer["workspace"].strip(), "domain": domain, "plans": plans,
+          "projects": [{"name": pr["name"].strip(), "description": pr["description"].strip()} for pr in answer["projects"]],
+          "written_by": f"{teacher}:{TEACHERS[teacher]}", "call": call, "at": now()}
+    append(WORKSPACES, [ws])
+    return ws
 
 
 def write_workspace(teacher: str, domain: str, n: int) -> dict[str, Any]:
@@ -104,7 +131,7 @@ def label(teacher: str, batch: int) -> int:
     labelled = 0
     for ws_id, asks in todo.items():
         ws = workspaces[ws_id]
-        slugs = [p["slug"] for p in ws["plans"]] + [NONE]
+        slugs = [plan_key(p) for p in ws["plans"]] + [NONE]
         for start in range(0, len(asks), batch):
             part = asks[start : start + batch]
             schema = fixtures.schema("ask", "label_plan", n=len(part), plans=slugs)
@@ -161,8 +188,8 @@ def build() -> dict[str, int]:
     for a, plan in sorted(ready.items()):
         ask, ws = asks[a], workspaces[asks[a]["workspace"]]
         for p in ws["plans"]:
-            out.append({"kind": "plan", "id": digest_id("p_", a, p["slug"]), "ask": a, "text": ask["text"], "plan": p["slug"], "title": p["title"],
-                        "candidate": candidate(p), "belongs": p["slug"] == plan, "case": ask["kind"], "source": "teachers",
+            out.append({"kind": "plan", "id": digest_id("p_", a, plan_key(p)), "ask": a, "text": ask["text"], "plan": plan_key(p), "title": p["title"],
+                        "candidate": candidate(p), "belongs": plan_key(p) == plan, "case": ask["kind"], "source": "teachers",
                         "split": assigned[ws["id"]], "workspace": ws["id"]})
     (LABELS / "teacher_plan.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out), encoding="utf-8")
     (LABELS / "teacher_plan.jsonl").chmod(0o600)
@@ -177,6 +204,7 @@ def main() -> None:
     w.add_argument("--teacher", choices=TEACHERS, required=True)
     w.add_argument("--domain", required=True)
     w.add_argument("--plans", type=int, default=12)
+    w.add_argument("--projects", type=int, default=0, help="A workspace of this many projects, plans under plans/<project>/")
     a = sub.add_parser("asks")
     a.add_argument("--teacher", choices=TEACHERS, required=True)
     a.add_argument("--per-kind", type=int, default=2)
@@ -187,7 +215,7 @@ def main() -> None:
     sub.add_parser("build")
     args = parser.parse_args()
     if args.cmd == "workspace":
-        ws = write_workspace(args.teacher, args.domain, args.plans)
+        ws = write_workspace_multi(args.teacher, args.domain, args.plans, args.projects) if args.projects else write_workspace(args.teacher, args.domain, args.plans)
         print(json.dumps({"workspace": ws["id"], "project": ws["project"][:80], "plans": len(ws["plans"])}))
     elif args.cmd == "asks":
         print(json.dumps({"written": write_asks(args.teacher, args.per_kind)}))

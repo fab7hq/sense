@@ -59,6 +59,11 @@ def train_state(snapshot: Path, model: torch.nn.Module, device: torch.device, ep
                    "train_examples": {job: len(items) for job, items in train.items()}}
 
 
+def plan_key(candidate: dict[str, Any]) -> str:
+    """A candidate's name in its workspace: `<project>/<slug>` when the workspace has projects."""
+    return f"{candidate['project']}/{candidate['slug']}" if candidate.get("project") else candidate["slug"]
+
+
 def model_text(row: dict[str, Any]) -> str:
     """What the model reads of an Ask: the person's words, behind the route and plan they chose when they chose one."""
     if row.get("chosen_route") or row.get("chosen_plan"):
@@ -93,7 +98,7 @@ class AskData:
         self.rule_weight = {rule: mean / n for rule, n in positives.items() if n}
         plans: dict[str, list[tuple[str, list[tuple[str, bool]]]]] = {s: [] for s in SPLITS}
         for r in rows("plan"):
-            plans[r["split"]].append((decision_text(r["text"]), [(c["text"], c["slug"] == r["plan"]) for c in r["candidates"]]))
+            plans[r["split"]].append((decision_text(r["text"]), [(c["text"], plan_key(c) == r["plan"]) for c in r["candidates"]]))
         self.plans = plans
 
     def rule_text(self, rule: str) -> str:
