@@ -259,18 +259,18 @@ def cases_rows(teacher: str, domain: str, rule: str, call: str, answer: dict[str
     return list(rows.values())
 
 
-def write_cases(teacher: str, domain: str, calls: int, n: int = 10, path: Path = CASES) -> int:
+def write_cases(teacher: str, domain: str, calls: int, n: int = 10, path: Path = CASES, only: set[str] | None = None, round_: int = CASE_ROUND) -> int:
     """Until this teacher has made `calls` calls for every rule of `domain`'s pack, one call per rule at a time, so every
     rule gets the same number of use cases and near misses. A request already written is kept once."""
     rules = {k: v for k, v in teacher_rules(domain=domain).items() if v["pack"] == domain}
     written = 0
-    for rule in sorted(rules):
+    for rule in sorted(r for r in rules if only is None or r in only):
         while True:
             have = list(read_jsonl(path)) if path.exists() else []
             if len({r["call"] for r in have if r["rule"] == rule and r["written_by"].startswith(teacher + ":")}) >= calls:
                 break
             avoid = [r["text"] for r in have if r["rule"] == rule][-AVOID:]
-            answer, call = ask_teacher(teacher, cases_prompt(domain, rule, rules, n, avoid), cases_schema(n), "cases", CASE_ROUND)
+            answer, call = ask_teacher(teacher, cases_prompt(domain, rule, rules, n, avoid), cases_schema(n), "cases", round_)
             seen = {r["id"] for r in have}
             rows = [r for r in cases_rows(teacher, domain, rule, call, answer) if r["id"] not in seen]
             append(path, rows)
@@ -356,6 +356,8 @@ def main() -> None:
     cs.add_argument("--domain", required=True)
     cs.add_argument("--calls", type=int, required=True, help="calls per rule from this teacher")
     cs.add_argument("--n", type=int, default=10)
+    cs.add_argument("--rules", help="Comma-separated rule ids: write for these rules only")
+    cs.add_argument("--round", type=int, default=CASE_ROUND)
     ex = sub.add_parser("examples")
     ex.add_argument("--teacher", choices=TEACHERS, required=True)
     ex.add_argument("--domain", required=True)
@@ -381,7 +383,8 @@ def main() -> None:
         row = write_pack(args.teacher, args.domain, args.n)
         print(json.dumps({"domain": row["domain"], "rules": len(row["rules"])}))
     elif args.cmd == "cases":
-        print(json.dumps({"written": write_cases(args.teacher, args.domain, args.calls, args.n)}))
+        only = set(args.rules.split(",")) if args.rules else None
+        print(json.dumps({"written": write_cases(args.teacher, args.domain, args.calls, args.n, only=only, round_=args.round)}))
     elif args.cmd == "examples":
         print(json.dumps({"written": write_examples(args.teacher, args.domain, args.n)}))
     elif args.cmd == "write":
