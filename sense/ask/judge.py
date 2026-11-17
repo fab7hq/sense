@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from sense.ask.teach import CASES, teacher_rules
-from sense.ask.teacher_gold import JUDGED, SOURCES, all_readings, packet
+from sense.ask.teacher_gold import JUDGED, SOURCES, all_readings, packet, read_rules
 from sense.core.jsonl import read_jsonl
 
 PART, HEADS_PART = 600, 100
@@ -37,13 +37,14 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 
 
-def agreed_rules(source: str) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, dict[str, bool]], dict[str, set[str]]]:
+def agreed_rules(source: str) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, dict[str, bool]], dict[str, list[str]]]:
     """A source's Asks, their readings, what the readings agree on per rule, and the rules each Ask is judged on."""
     asks = {a["id"]: a for a in read_jsonl(SOURCES[source]["asks"])}
     rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
     readings = all_readings(set(asks), {a: rules_of[x.get("domain")] for a, x in asks.items()})
-    agreed = {a: packet(rs, sorted(rules_of[asks[a].get("domain")]))["agreed"]["rules"] for a, rs in readings.items()}
-    return asks, readings, agreed, {a: set(rules_of[x.get("domain")]) for a, x in asks.items()}
+    rules_on = {a: read_rules(rs, sorted(rules_of[asks[a].get("domain")])) for a, rs in readings.items()}
+    agreed = {a: packet(rs, rules_on[a])["agreed"]["rules"] for a, rs in readings.items()}
+    return asks, readings, agreed, rules_on
 
 
 def parts(source: str, workdir: Path, draw: int = 0) -> dict[str, Any]:
@@ -56,7 +57,7 @@ def parts(source: str, workdir: Path, draw: int = 0) -> dict[str, Any]:
     rule_items: dict[str, list[dict[str, Any]]] = {}
     heads: list[dict[str, Any]] = []
     for ask, rs in readings.items():
-        p = packet(rs, sorted(rules_on[ask]))
+        p = packet(rs, rules_on[ask])
         done = judged.get(ask, set())
         for rule in p["split"].get("rules", {}):
             if f"rule:{rule}" not in done:

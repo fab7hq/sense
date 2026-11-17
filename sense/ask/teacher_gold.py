@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 
 from sense.core import splits
 from sense.core.jsonl import read_jsonl
@@ -87,12 +87,14 @@ def same_rule(a: dict[str, str] | None, b: dict[str, str] | None) -> bool:
     return bool(a and b) and (a.get("when"), a.get("text")) == (b.get("when"), b.get("text"))
 
 
-def all_readings(ask_ids: set[str], rules_of_ask: dict[str, dict[str, dict[str, str]]], carry: bool = False) -> dict[str, list[dict[str, Any]]]:
+def all_readings(ask_ids: set[str], rules_of_ask: dict[str, dict[str, dict[str, str]]],
+                 carry: bool | Collection[str] = False) -> dict[str, list[dict[str, Any]]]:
     """Each Ask's reading per teacher, made of its latest readings: task, effects and route from the latest one, and each
-    rule's answer from the latest reading that was given that rule as it reads now. A rule reworded since every
-    teacher last read it is missing; with `carry`, a rule every teacher left out before it was reworded stays out (the
-    audit of those carried negatives decides whether `carry` holds). Only Asks every teacher has read are kept, and an
-    Ask with a rule some teacher has no answer for is left out until it is read."""
+    rule's answer from the latest reading that was given that rule as it reads now. Only Asks every teacher has read
+    are kept. A rule some teacher has no answer for as it reads now is `unread` on the Ask: it has no label until it is
+    read. `carry` (every rule, or the rules named) keeps a reworded rule's old agreed negatives: a rule every teacher
+    left out before it was reworded stays out, for the rules whose audit of those negatives held."""
+    carried = None if carry is True else set(carry or ())
     given = rule_sets()
     by: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for teacher in TEACHERS:
@@ -121,10 +123,15 @@ def all_readings(ask_ids: set[str], rules_of_ask: dict[str, dict[str, dict[str, 
         missing = set(now) - set.intersection(*(m["answered"] for m in merged))
         if missing and carry:
             old = [{rule for r in per[t] for rule in r["rules"]} for t in TEACHERS]
-            missing = {rule for rule in missing if any(rule in o for o in old)}
-        if not missing:
-            out[ask] = [{k: v for k, v in m.items() if k != "answered"} for m in merged]
+            missing = {rule for rule in missing if any(rule in o for o in old) or (carried is not None and rule not in carried)}
+        out[ask] = [{**{k: v for k, v in m.items() if k != "answered"}, "unread": sorted(missing)} for m in merged]
     return out
+
+
+def read_rules(readings: list[dict[str, Any]], rule_ids: list[str]) -> list[str]:
+    """The Ask's rules that have an answer from every teacher as they read now."""
+    unread = set(readings[0].get("unread", ())) if readings else set()
+    return [r for r in rule_ids if r not in unread]
 
 
 def case_splits(cases: list[dict[str, Any]]) -> dict[str, str]:
@@ -162,10 +169,10 @@ def write_packets(source: str, out: Path) -> int:
     rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
     rows = []
     for ask_id, readings in sorted(all_readings(set(asks), {a: rules_of[x.get("domain")] for a, x in asks.items()}).items()):
-        rules = rules_of[asks[ask_id].get("domain")]
-        if gold_rows(asks[ask_id], readings, judged.get(ask_id, {}), sorted(rules), "train") is not None:
+        rules = read_rules(readings, sorted(rules_of[asks[ask_id].get("domain")]))
+        if gold_rows(asks[ask_id], readings, judged.get(ask_id, {}), rules, "train") is not None:
             continue
-        p = packet(readings, sorted(rules))
+        p = packet(readings, rules)
         if p["split"]:
             if "rules" in p["split"]:
                 p["split"]["rules"] = {r: {"ticked_by": n, "of": len(readings), "label": rules[r]["label"], "when": rules[r]["when"],
@@ -176,12 +183,12 @@ def write_packets(source: str, out: Path) -> int:
     return len(rows)
 
 
-def build(source: str, carry: bool = False) -> dict[str, int]:
+def build(source: str, carry: bool | Collection[str] = False) -> dict[str, int]:
     spec = SOURCES[source]
     asks = {a["id"]: a for a in read_jsonl(spec["asks"])}
     rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
-    rule_ids = {a: sorted(rules_of[x.get("domain")]) for a, x in asks.items()}
     readings, judged = all_readings(set(asks), {a: rules_of[x.get("domain")] for a, x in asks.items()}, carry), judged_items()
+    rule_ids = {a: read_rules(rs, sorted(rules_of[asks[a].get("domain")])) for a, rs in readings.items()}
     ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids[a], "train") is not None}
     if source == "written":
         n = len(ready)
@@ -211,9 +218,10 @@ def main() -> None:
     pk.add_argument("out", type=Path)
     bd = sub.add_parser("build")
     bd.add_argument("source", choices=SOURCES)
-    bd.add_argument("--carry", action="store_true", help="Keep a reworded rule's agreed negatives (only once their audit holds)")
+    bd.add_argument("--carry", nargs="?", const="all", default="",
+                    help="Keep reworded rules' agreed negatives, of every rule or the rules named (comma-separated), once their audit holds")
     args = parser.parse_args()
-    print(json.dumps({"packets": write_packets(args.source, args.out)} if args.cmd == "packets" else build(args.source, args.carry)))
+    print(json.dumps({"packets": write_packets(args.source, args.out)} if args.cmd == "packets" else build(args.source, True if args.carry == "all" else [r for r in args.carry.split(",") if r])))
 
 
 if __name__ == "__main__":
