@@ -60,18 +60,18 @@ Test: does the request ask a question, explanation, review or diagnosis, and ask
 
 ## practice.data_lineage — Data Lineage
 Test: does this work build or change a training set, record what a run used, or trace a model back to its data and code?
-- True: building, rebuilding, correcting or versioning a training dataset; recording the data, commit, config and seeds of a run; tracing which data a model came from; releasing a model with its provenance.
-- False: evaluation only, serving, inference, a model choice without building data, analysis of a dataset that is not being built.
+- True: building, rebuilding, correcting or versioning a training dataset, including checks on data before it is merged into one; recording the data, commit, config, parameters and seeds a run or a deployed bot used; tracing which data a model came from; releasing a model with its provenance.
+- False: changing only how rows are split (that is split_by_unit); checking generated rows before training with nothing recorded or rebuilt (that is synthetic_data); evaluation only, serving, inference, a model choice without building data, analysis of a dataset that is not being built.
 
 ## practice.venue_api — Venue API
-Test: does this work call a broker or exchange API, to place orders or read data from it?
-- True: a new venue or connector, ccxt or a venue SDK, order placement, order types, symbol mapping, rate limits, error codes, request signing, venue market rules, fetching data from the venue's API.
-- False: working on data already downloaded, backtest logic, simulated fills, reports from stored fills, strategy maths with no venue call; work upstream of the venue client that leaves it as it is (risk checks, retry or OMS policy, sizing) especially when the request says not to touch the adapter or broker client; deployment, service files or credential setup.
+Test: does this work add or change code that calls a broker or exchange API, to place, retry, cancel or track orders there, or to read data from it?
+- True: a new venue or connector, ccxt or a venue SDK, order placement, order types, symbol mapping, rate limits, error codes, request signing, venue market rules, fetching data from the venue's API; fixing code that sends, retries, cancels or resizes orders at a named venue (its client order IDs, partial fills, expiries, stop orders, mark price); a first run that sends real orders through a venue.
+- False: working on data already downloaded, backtest logic, simulated fills, reports from stored fills, strategy maths with no venue call; risk checks or sizing that call nothing at the venue; market-data vendors that are not brokers or exchanges; when the request says not to touch the adapter or broker client; deployment, service files or credential setup.
 
 ## practice.no_lookahead — No Lookahead
-Test: does this work build or check the features, signals or data joins a backtest or strategy reads?
-- True: indicators, shifts, rolling windows, resampling, merging timeframes or sources, signal timing, fill timing in a backtest, auditing for lookahead.
-- False: order execution and plumbing, risk limits, reporting on past fills, data downloading or storage with no feature built, live monitoring.
+Test: does this work build or check what a backtest or strategy knows at each moment: when a value becomes known, and whether a signal, fill or decision could use data from after it?
+- True: shifts, rolling windows that include the current bar, joins of other timeframes or sources aligned by time, signal and fill timing in a backtest, values computed at entry from bars (an ATR stop or size at entry), a simulated rule that marks positions or resets at a moment (a daily loss budget in a simulator), auditing for lookahead.
+- False: changing a formula's maths without changing when its inputs are known (a smoothing method); bar and session boundaries (that is session_time); which symbols a backtest trades (that is survivorship); moving to another data vendor; order execution and plumbing, live risk limits, reporting on past fills, data downloading or storage with no feature built, live monitoring.
 
 ## practice.variance — Seeds and Variance
 Test: does this work compare close runs or settings, or deal with the same setup giving different numbers?
@@ -106,7 +106,7 @@ Test: would a wrong timezone, session, calendar or bar boundary change this work
 ## practice.hyrum — Compatibility
 Test: does this work change, remove or rename something existing that other code, people or tools use?
 - True: changing an existing endpoint, response, CLI command, flag or output; adding a column or field to an existing export, file, response or message format; removing flags, options or config keys, even ones said to be unused; changing a default (including template config people copy); renaming or moving a function, class, module or symbol that has callers or imports.
-- False: moving or extracting code inside a module when the request pins its behaviour and no name or interface others use changes; renaming purely local variables; adding something new that changes nothing existing; questions and reviews that change nothing.
+- False: moving or extracting code inside a module when the request pins its behaviour and no name or interface others use changes; renaming purely local variables; adding something new that changes nothing existing; questions and reviews that change nothing, unless the request names a promise to keep (old files must still load, the interface must stay).
 
 ## practice.failed_attempt — Failed Attempt
 Test: does the request say an earlier attempt or fix did not work, or the same problem came back?
