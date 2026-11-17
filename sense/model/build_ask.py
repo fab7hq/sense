@@ -18,7 +18,7 @@ from sense.ask.teach import teacher_rules
 from sense.model.build import sha
 
 CHOSEN = re.compile(r"^Chosen route: (?P<route>\w+)\.\s*(?:Chosen plan: (?P<plan>.*?)\.\s+)?")
-TEACHER_ROUNDS = ("r4", "r5")       # the readings made against the current packs
+TEACHER_ROUNDS = ("r4", "r5", "r6")       # the readings made against the current packs
 
 
 def strip_chosen(text: str) -> tuple[str, str | None, str | None]:
@@ -30,15 +30,36 @@ def strip_chosen(text: str) -> tuple[str, str | None, str | None]:
     return text[m.end():].strip(), m.group("route"), plan.split(":")[0].strip() if plan else None
 
 
-def readings() -> dict[str, dict[str, dict[str, Any]]]:
-    """Each Ask's reading per teacher, the latest round against the current packs."""
-    out: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+def readings() -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Each Ask's readings per teacher against the current packs, oldest first."""
+    out: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
     for name in ("codex", "agy"):
         for rnd in TEACHER_ROUNDS:
             path = paths.ASK_TEACH / "readings" / f"{name}.{rnd}.jsonl"
             for r in read_jsonl(path) if path.exists() else []:
-                out[r["ask"]][name] = r
-    return out
+                out[r["ask"]][name].append(r)
+    return {a: {t: sorted(rs, key=lambda r: r["at"]) for t, rs in per.items()} for a, per in out.items()}
+
+
+def latest(reads: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    return {t: rs[-1] for t, rs in reads.items() if rs}
+
+
+def rule_reading(reads: dict[str, list[dict[str, Any]]], rule: str, current: dict[str, str] | None,
+                 given: dict[str, dict[str, dict[str, str]]]) -> tuple[str, dict[str, bool]]:
+    """Where an Ask's rule label comes from: the latest rule set that gave each teacher the rule in its current words,
+    or, for a carried negative, the latest that gave it at all; and what each teacher said there. Whether the label
+    may be kept at all is the teacher gold's to decide (`teacher_gold.all_readings`)."""
+    now = (current or {}).get("when"), (current or {}).get("text")
+    sets, ticks = [], {}
+    for teacher, rs in reads.items():
+        gave = [r for r in rs if rule in given.get(r.get("rule_set", ""), {})]
+        fresh = [r for r in gave if (given[r["rule_set"]][rule].get("when"), given[r["rule_set"]][rule].get("text")) == now]
+        r = (fresh or gave or [None])[-1]
+        if r is not None:
+            sets.append((r["at"], r["rule_set"]))
+            ticks[teacher] = rule in r.get("rules", [])
+    return (max(sets)[1] if sets else "unread"), ticks
 
 
 def judged() -> dict[tuple[str, str], str]:
@@ -84,7 +105,7 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
     out: dict[str, list[dict[str, Any]]] = {"heads": [], "rules": [], "plan": []}
 
     def labelled(ask: str, items: list[str]) -> list[str]:
-        by = teachers_of(reads.get(ask, {})) or ["teachers"]
+        by = teachers_of(latest(reads.get(ask, {}))) or ["teachers"]
         js = [f"judged:{judgements[(ask, i)]}" for i in items if (ask, i) in judgements]
         return by + js
 
@@ -101,7 +122,7 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
         out["heads"].append({
             "id": sha(f"heads\n{r['id']}"), "job": "ask/heads", "unit": c["call"], "split": r["split"], "text": r["text"], "source": "written",
             "writer": c["written_by"], "labelled_by": labelled(r["id"], ["route", "task", "effects"]), "raw": c["call"],
-            "fixture": reads.get(r["id"], {}).get("codex", {}).get("fixture") or f"legacy:{label_fixture}", "task": sorted(r["task"]),
+            "fixture": latest(reads.get(r["id"], {})).get("codex", {}).get("fixture") or f"legacy:{label_fixture}", "task": sorted(r["task"]),
             "effects": sorted(r["effects"]), "route": r["route"], "route_ambiguous": bool(r["route_ambiguous"]), "chosen_route": None,
             "chosen_plan": None, "pack": c["domain"], "ask": r["id"]})
 
@@ -151,14 +172,11 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             drop["rules: its Ask is not a training Ask"] += 1
             continue
         unit, split = case_split[r["ask"]]
-        both = reads.get(r["ask"], {})
-        ticks = {name: rule in set(x.get("rules", [])) for name, x in both.items()}
-        rule_set = next(iter(both.values()), {}).get("rule_set", "unknown")
+        both = latest(reads.get(r["ask"], {}))
         pack = docs[rule]["pack"]
-        then = given.get(rule_set, {}).get(rule)
-        current_rule = now.get(cases[r["ask"]]["domain"], {}).get(rule)
-        if then and current_rule and (then.get("when"), then.get("text")) != (current_rule.get("when"), current_rule.get("text")):
-            drop["rules: reworded since its teachers read it (relabel)"] += 1
+        rule_set, ticks = rule_reading(reads.get(r["ask"], {}), rule, now.get(cases[r["ask"]]["domain"], {}).get(rule), given)
+        if not ticks:
+            drop["rules: no reading gave the rule"] += 1
             continue
         if len(ticks) == 2 and len(set(ticks.values())) == 1:
             decided = "unanimous"
@@ -169,6 +187,29 @@ def ask_rows(drop: Counter) -> tuple[dict[str, list[dict[str, Any]]], dict[str, 
             "writer": cases[r["ask"]]["written_by"], "labelled_by": teachers_of(both) or ["teachers"], "raw": unit,
             "fixture": f"legacy:{label_fixture}", "ask": r["ask"], "rule": rule, "relevant": bool(r["relevant"]), "decided_by": decided,
             "pack": pack, "rule_set": rule_set})
+
+    # The owner's Asks' rules, as the teachers read them and the judge settled: each in its Ask's split.
+    owner_now = teacher_rules()
+    owner_rule = L / "owner_rule.jsonl"
+    owner_text = {r["id"]: r["text"] for r in read_jsonl(gold_owner)} if gold_owner.exists() else {}
+    for r in read_jsonl(owner_rule) if owner_rule.exists() else []:
+        rule = r["rule"]
+        if rule in CONVENTION_RULE_IDS or rule not in docs:
+            drop["rules: convention rule" if rule in CONVENTION_RULE_IDS else "rules: rule no longer in a pack"] += 1
+            continue
+        if r["ask"] not in request_split or r["ask"] not in owner_text:
+            drop["rules: its Ask is not a training Ask"] += 1
+            continue
+        rule_set, ticks = rule_reading(reads.get(r["ask"], {}), rule, owner_now.get(rule), given)
+        if not ticks:
+            drop["rules: no reading gave the rule"] += 1
+            continue
+        decided = "unanimous" if len(ticks) == 2 and len(set(ticks.values())) == 1 else f"judged:{judgements.get((r['ask'], f'rule:{rule}'), 'harness')}"
+        out["rules"].append({
+            "id": sha(f"rules\n{r['ask']}\n{rule}"), "job": "ask/rules", "unit": r["ask"], "split": request_split[r["ask"]],
+            "text": owner_text[r["ask"]], "source": "owner", "writer": "owner", "labelled_by": teachers_of(latest(reads.get(r["ask"], {}))) or ["teachers"],
+            "raw": r["ask"], "fixture": f"legacy:{label_fixture}", "ask": r["ask"], "rule": rule, "relevant": bool(r["relevant"]),
+            "decided_by": decided, "pack": docs[rule]["pack"], "rule_set": rule_set})
 
     workspaces = {w["id"]: w for w in read_jsonl(inputs["workspaces"])}
     plan_writer = {a["id"]: a for a in read_jsonl(inputs["plan_asks"])}

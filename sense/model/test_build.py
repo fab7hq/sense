@@ -59,3 +59,13 @@ def test_a_unit_in_two_splits_stops_the_build(monkeypatch):
     monkeypatch.setattr(B.fixtures, "row_schema", lambda adapter, job: {"type": "object"})
     found = errors("state", {"entry": [row(1, "train", "a", unit="t1"), row(2, "test", "b", unit="t1")]})
     assert found == ["entry: unit t1 is in ['test', 'train']"]
+
+
+def test_a_rule_label_comes_from_the_reading_that_gave_the_rule_in_its_current_words():
+    from sense.model.build_ask import rule_reading
+    old, new = {"when": "old", "text": "t"}, {"when": "new", "text": "t"}
+    given = {"s_old_00": {"r.a": old}, "s_new_00": {"r.a": new}, "s_other0": {"r.b": new}}
+    reads = {"codex": [{"at": "1", "rule_set": "s_old_00", "rules": ["r.a"]}, {"at": "2", "rule_set": "s_new_00", "rules": []}],
+             "agy": [{"at": "1", "rule_set": "s_old_00", "rules": []}, {"at": "3", "rule_set": "s_other0", "rules": []}]}
+    assert rule_reading(reads, "r.a", new, given) == ("s_new_00", {"codex": False, "agy": False}), "agy's carried answer is from its old reading"
+    assert rule_reading(reads, "r.c", new, given) == ("unread", {})
