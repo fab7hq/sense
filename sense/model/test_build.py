@@ -36,6 +36,12 @@ def test_a_transcript_names_one_unit_for_its_entries_and_replies():
     assert transcript_unit("claude:abc123") == "claude:abc123"
 
 
+def test_each_launch_is_a_unit_of_its_own():
+    launch = "observe:observe-20261117T052148Z/claude-code-80x24-turn_ends_asking.pick/transcript.jsonl"
+    assert transcript_unit(launch) == "observe-20261117T052148Z/claude-code-80x24-turn_ends_asking.pick"
+    assert transcript_unit("claude-code:observe-20261117T052148Z/claude-code-80x24-turn_ends_asking.pick") == transcript_unit(launch)
+
+
 def test_the_labelling_convention_holds_on_every_heads_row():
     assert heads_ok({"task": ["implement"], "effects": ["read", "write", "execute"]})
     assert not heads_ok({"task": ["implement"], "effects": ["read"]})

@@ -11,29 +11,33 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from sense.core import splits
 from sense.core.paths import STATE_SPLITS
 from sense.state.coverage import MIN
+from sense.model.build import quick_tier_runs
 from sense.model.state_cases import approve_reply
 
 CALIBRATION_SHARE = 0.15
 
 
-def assign_splits(rows: list[dict[str, Any]], need: int = MIN["turn_ends_per_harness_and_answer"], record: Path | None = None) -> list[dict[str, Any]]:
+def assign_splits(rows: list[dict[str, Any]], need: int = MIN["turn_ends_per_harness_and_answer"], record: Path | None = None,
+                  dropped: Callable[[str], bool] = lambda source: False) -> list[dict[str, Any]]:
     """Each row with its transcript's split: the recorded one, or for a new transcript, test while that harness's
-    test split is short of replies that ask or that report, then calibration, then train (core/splits.py)."""
+    test split is short of replies that ask or that report, then calibration, then train (core/splits.py). Rows
+    the build leaves out (`dropped`, by their transcript) never count toward what test holds."""
     split_of: dict[str, str] = {}
     for harness in sorted({r["harness"] for r in rows}):
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for r in rows:
             if r["harness"] == harness:
                 groups[r["from"]].append(r)
-        asks = lambda units: sum(r["asks"] for u in units for r in groups[u])
-        reports = lambda units: sum(not r["asks"] for u in units for r in groups[u])
+        asks = lambda units: sum(r["asks"] for u in units if not dropped(u) for r in groups[u])
+        reports = lambda units: sum(not r["asks"] for u in units if not dropped(u) for r in groups[u])
         wanted = lambda test, u: (asks(test) < need and asks([u]) > 0) or (reports(test) < need and reports([u]) > 0)
         named = {t for t, g in groups.items() if any(approve_reply(r) for r in g)}
         split_of |= splits.keep_or_assign(record, {t: len(g) for t, g in groups.items()}, wanted, CALIBRATION_SHARE,
@@ -46,7 +50,9 @@ def main() -> None:
     parser.add_argument("labels", type=Path)
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.labels.read_text(encoding="utf-8").splitlines() if line.strip()]
-    out = assign_splits(rows, record=STATE_SPLITS / "turn_end.jsonl")
+    quick = quick_tier_runs()
+    run = lambda source: (m := re.search(r"observe-(\d{8}T\d{6}Z)", source)) is not None and m.group(1) in quick
+    out = assign_splits(rows, record=STATE_SPLITS / "turn_end.jsonl", dropped=run)
     args.labels.write_text("".join(json.dumps(r) + "\n" for r in out), encoding="utf-8")
     os.chmod(args.labels, 0o600)
     counts: dict[str, int] = defaultdict(int)

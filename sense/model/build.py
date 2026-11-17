@@ -54,9 +54,10 @@ def labeller_digest() -> str:
 
 
 def transcript_unit(scenario_or_from: str) -> str:
-    """A transcript's unit, shared by its entries and its last replies: `observe-<run>/<harness>-<geometry>`, or the
-    owner's session as its source names it."""
-    m = re.search(r"(observe-\d{8}T\d{6}Z/[a-z-]+-\d+x\d+)", scenario_or_from)
+    """A transcript's unit, shared by its entries and its last replies: its session's folder,
+    `observe-<run>/<harness>-<geometry>[-<launch>]` (each launch is a session of its own), or the owner's session as
+    its source names it."""
+    m = re.search(r"(observe-\d{8}T\d{6}Z/[^/\s]+?)(?:/|$)", scenario_or_from)
     return m.group(1) if m else scenario_or_from
 
 

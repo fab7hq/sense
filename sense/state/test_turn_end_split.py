@@ -38,3 +38,10 @@ def test_a_recorded_transcript_keeps_its_split_when_new_transcripts_arrive(tmp_p
     second = {r["from"]: r["split"] for r in assign_splits(more, need=30, record=record)}
     assert all(second[t] == s for t, s in first.items())
     assert any(second[f"codex-new{i}"] == "test" for i in range(20)), "a raised need fills test from the new ones"
+
+
+def test_rows_the_build_leaves_out_do_not_fill_test():
+    rows = [reply("codex", i % 2 == 0, f"quick-t{i}") for i in range(10)] + [reply("codex", i % 2 == 0, f"e2e-t{i}") for i in range(40)]
+    out = assign_splits(rows, need=3, dropped=lambda source: source.startswith("quick-"))
+    kept_test = [r for r in out if r["split"] == "test" and r["from"].startswith("e2e-")]
+    assert sum(r["asks"] for r in kept_test) >= 3 and sum(not r["asks"] for r in kept_test) >= 3
