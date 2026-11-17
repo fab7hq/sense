@@ -16,7 +16,7 @@ from sense.core import splits
 from sense.core.jsonl import read_jsonl
 from sense.core.paths import ASK_LABELS, ASK_SPLITS
 from sense.ask.asks import derive_result
-from sense.ask.teach import CASES, INPUTS, PRIVATE, TEACHERS, rule_set_digest, teacher_rules
+from sense.ask.teach import CASES, INPUTS, PRIVATE, TEACHERS, teacher_rules
 
 JUDGED = PRIVATE / "judged.jsonl"
 LABELS = ASK_LABELS
@@ -75,16 +75,54 @@ def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[
                   "source": source, "labelled_by": "teachers", "split": split} for rule in rule_ids]
 
 
-def all_readings(ask_ids: set[str], digests: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
-    """Each Ask's readings against its current rules (`digests`: the Ask's rule set), one per teacher (its latest), for
-    the Asks every teacher has read so."""
-    by_ask: dict[str, dict[str, dict[str, Any]]] = {}
+def rule_sets() -> dict[str, dict[str, dict[str, str]]]:
+    """The rules each reading was given, by its rule set's digest."""
+    folder = PRIVATE / "rule-sets"
+    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")} if folder.exists() else {}
+
+
+def same_rule(a: dict[str, str] | None, b: dict[str, str] | None) -> bool:
+    return bool(a and b) and (a.get("when"), a.get("text")) == (b.get("when"), b.get("text"))
+
+
+def all_readings(ask_ids: set[str], rules_of_ask: dict[str, dict[str, dict[str, str]]], carry: bool = False) -> dict[str, list[dict[str, Any]]]:
+    """Each Ask's reading per teacher, made of its latest readings: task, effects and route from the latest one, and each
+    rule's answer from the latest reading that was given that rule as it reads now. A rule reworded since every
+    teacher last read it is missing; with `carry`, a rule every teacher left out before it was reworded stays out (the
+    audit of those carried negatives decides whether `carry` holds). Only Asks every teacher has read are kept, and an
+    Ask with a rule some teacher has no answer for is left out until it is read."""
+    given = rule_sets()
+    by: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for teacher in TEACHERS:
         for path in sorted((PRIVATE / "readings").glob(f"{teacher}*.jsonl")):
             for r in read_jsonl(path):
-                if r["ask"] in ask_ids and r.get("rule_set") == digests[r["ask"]]:
-                    by_ask.setdefault(r["ask"], {})[teacher] = r
-    return {a: list(rs.values()) for a, rs in by_ask.items() if set(rs) == set(TEACHERS)}
+                if r["ask"] in ask_ids:
+                    by.setdefault(r["ask"], {}).setdefault(teacher, []).append(r)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for ask, per in by.items():
+        if set(per) != set(TEACHERS):
+            continue
+        now = rules_of_ask[ask]
+        merged, complete = [], True
+        for teacher in TEACHERS:
+            reads = sorted(per[teacher], key=lambda r: r["at"])
+            latest = reads[-1]
+            ticked, answered = set(), set()
+            for r in reads:
+                for rule in given.get(r.get("rule_set", ""), {}):
+                    if rule in now and same_rule(given[r["rule_set"]][rule], now[rule]):
+                        answered.add(rule)
+                        ticked.discard(rule)
+                        if rule in r["rules"]:
+                            ticked.add(rule)
+            merged.append({**latest, "rules": sorted(ticked), "answered": answered})
+        missing = set(now) - set.intersection(*(m["answered"] for m in merged))
+        if missing and carry:
+            old = [{rule for r in per[t] for rule in r["rules"]} for t in TEACHERS]
+            missing = {rule for rule in missing if any(rule in o for o in old)}
+        if not missing:
+            out[ask] = [{k: v for k, v in m.items() if k != "answered"} for m in merged]
+    return out
 
 
 def case_splits(cases: list[dict[str, Any]]) -> dict[str, str]:
@@ -120,9 +158,8 @@ def write_packets(source: str, out: Path) -> int:
     asks = {a["id"]: a for a in read_jsonl(SOURCES[source]["asks"])}
     judged = judged_items()
     rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
-    digests = {a: rule_set_digest(rules_of[x.get("domain")]) for a, x in asks.items()}
     rows = []
-    for ask_id, readings in sorted(all_readings(set(asks), digests).items()):
+    for ask_id, readings in sorted(all_readings(set(asks), {a: rules_of[x.get("domain")] for a, x in asks.items()}).items()):
         rules = rules_of[asks[ask_id].get("domain")]
         if gold_rows(asks[ask_id], readings, judged.get(ask_id, {}), sorted(rules), "train") is not None:
             continue
@@ -137,13 +174,12 @@ def write_packets(source: str, out: Path) -> int:
     return len(rows)
 
 
-def build(source: str) -> dict[str, int]:
+def build(source: str, carry: bool = False) -> dict[str, int]:
     spec = SOURCES[source]
     asks = {a["id"]: a for a in read_jsonl(spec["asks"])}
     rules_of = {d: teacher_rules(domain=d) for d in {a.get("domain") for a in asks.values()}}
     rule_ids = {a: sorted(rules_of[x.get("domain")]) for a, x in asks.items()}
-    digests = {a: rule_set_digest(rules_of[x.get("domain")]) for a, x in asks.items()}
-    readings, judged = all_readings(set(asks), digests), judged_items()
+    readings, judged = all_readings(set(asks), {a: rules_of[x.get("domain")] for a, x in asks.items()}, carry), judged_items()
     ready = {a: rs for a, rs in readings.items() if gold_rows(asks[a], rs, judged.get(a, {}), rule_ids[a], "train") is not None}
     if source == "written":
         n = len(ready)
@@ -171,9 +207,11 @@ def main() -> None:
     pk = sub.add_parser("packets")
     pk.add_argument("source", choices=SOURCES)
     pk.add_argument("out", type=Path)
-    sub.add_parser("build").add_argument("source", choices=SOURCES)
+    bd = sub.add_parser("build")
+    bd.add_argument("source", choices=SOURCES)
+    bd.add_argument("--carry", action="store_true", help="Keep a reworded rule's agreed negatives (only once their audit holds)")
     args = parser.parse_args()
-    print(json.dumps({"packets": write_packets(args.source, args.out)} if args.cmd == "packets" else build(args.source)))
+    print(json.dumps({"packets": write_packets(args.source, args.out)} if args.cmd == "packets" else build(args.source, args.carry)))
 
 
 if __name__ == "__main__":

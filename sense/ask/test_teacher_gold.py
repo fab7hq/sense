@@ -37,16 +37,26 @@ def test_a_judgement_overrides_even_what_the_readings_agree_on():
     assert a["effects"] == ["read"]
 
 
-def test_only_readings_against_the_asks_current_rules_count(tmp_path, monkeypatch):
+def test_a_rule_counts_from_the_latest_reading_that_was_given_it_as_it_reads_now(tmp_path, monkeypatch):
     import json
     import sense.ask.teacher_gold as G
     monkeypatch.setattr(G, "PRIVATE", tmp_path)
     (tmp_path / "readings").mkdir()
-    for teacher, rows in {"codex": [("w_1", "old"), ("w_1", "new")], "agy": [("w_1", "old"), ("w_2", "new")]}.items():
-        (tmp_path / "readings" / f"{teacher}.r4.jsonl").write_text("".join(
-            json.dumps(reading() | {"ask": a, "teacher": f"{teacher}:m", "rule_set": d}) + "\n" for a, d in rows))
-    assert G.all_readings({"w_1", "w_2"}, {"w_1": "old", "w_2": "new"}).keys() == {"w_1"}
-    assert G.all_readings({"w_1", "w_2"}, {"w_1": "new", "w_2": "new"}) == {}
+    (tmp_path / "rule-sets").mkdir()
+    old, new = {"when": "old words", "text": "t"}, {"when": "new words", "text": "t"}
+    (tmp_path / "rule-sets" / "s1.json").write_text(json.dumps({"r.a": old, "r.b": new}))
+    (tmp_path / "rule-sets" / "s2.json").write_text(json.dumps({"r.a": new}))
+    for teacher in ("codex", "agy"):
+        (tmp_path / "readings" / f"{teacher}.r4.jsonl").write_text(
+            json.dumps(reading() | {"ask": "w_1", "teacher": teacher, "rule_set": "s1", "rules": ["r.a", "r.b"], "at": "1"}) + "\n")
+    now = {"w_1": {"r.a": new, "r.b": new}}
+    assert G.all_readings({"w_1"}, now) == {}, "r.a was read only in its old words"
+    assert G.all_readings({"w_1"}, now, carry=True) == {}, "a rule ticked before it was reworded is not carried"
+    for teacher in ("codex", "agy"):
+        with (tmp_path / "readings" / f"{teacher}.r6.jsonl").open("w") as f:
+            f.write(json.dumps(reading() | {"ask": "w_1", "teacher": teacher, "rule_set": "s2", "rules": [], "at": "2"}) + "\n")
+    got = G.all_readings({"w_1"}, now)
+    assert [r["rules"] for r in got["w_1"]] == [["r.b"], ["r.b"]], "r.a from the new reading, r.b from the old one"
 
 
 def test_cases_split_by_the_call_that_wrote_them_so_each_rule_has_its_share():
