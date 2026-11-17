@@ -95,3 +95,9 @@ def test_a_rules_calls_take_turns_between_writers_so_each_writer_has_a_share_of_
         ["test", "calibration", "train", "train", "train", "train"]
     assert [got[f"w_b{t}{c}"] for t, c in (("codex", 0), ("agy", 0), ("codex", 1), ("agy", 1), ("codex", 2), ("agy", 2))] == \
         ["test", "calibration", "train", "train", "train", "train"]
+
+
+def test_a_rule_left_out_by_the_judge_has_no_row_but_the_ask_stays():
+    readings = [reading(rules=("practice.a",)), reading()]
+    a, rules = gold_rows({"id": "w_1", "text": "x"}, readings, {"rule:practice.a": None}, RULES, "train")
+    assert a["id"] == "w_1" and {r["rule"] for r in rules} == {"practice.b", "practice.c"}

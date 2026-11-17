@@ -55,7 +55,8 @@ def packet(readings: list[dict[str, Any]], rule_ids: list[str]) -> dict[str, Any
 def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[str, Any], rule_ids: list[str],
               split: str, source: str = "teachers") -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
     """The Ask's gold row and its rule rows, or None while an item it split on is not judged yet. A judgement wins
-    over what the readings agree on, so the judge can hold agreed labels to a later ruling."""
+    over what the readings agree on, so the judge can hold agreed labels to a later ruling. A rule judged `None` was
+    left out (its parts never held to calibration): that rule has no row on this Ask."""
     p = packet(readings, rule_ids)
     labels = dict(p["agreed"])
     for field in ("route", "task", "effects"):
@@ -66,7 +67,7 @@ def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[
     rules = dict(labels.pop("rules"))
     for rule in rule_ids:
         if f"rule:{rule}" in judged:
-            rules[rule] = bool(judged[f"rule:{rule}"])
+            rules[rule] = None if judged[f"rule:{rule}"] is None else bool(judged[f"rule:{rule}"])
         elif rule in p["split"].get("rules", {}):
             return None
     ambiguous = judged.get("route_ambiguous", sum(r["route_ambiguous"] for r in readings) * 2 > len(readings))
@@ -74,7 +75,7 @@ def gold_rows(ask: dict[str, Any], readings: list[dict[str, Any]], judged: dict[
            "result": derive_result(labels["route"], set(labels["task"]), set(labels["effects"])), "effects": sorted(labels["effects"]),
            "route": labels["route"], "route_ambiguous": bool(ambiguous), "source": source, "labelled_by": "teachers", "split": split}
     return row, [{"kind": "rule", "id": f"r_{ask['id']}_{rule}", "ask": ask["id"], "rule": rule, "relevant": rules[rule],
-                  "source": source, "labelled_by": "teachers", "split": split} for rule in rule_ids]
+                  "source": source, "labelled_by": "teachers", "split": split} for rule in rule_ids if rules[rule] is not None]
 
 
 def rule_sets() -> dict[str, dict[str, dict[str, str]]]:
