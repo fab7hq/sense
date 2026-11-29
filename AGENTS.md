@@ -9,7 +9,7 @@ before the run, never during it. What each label means is in
 ## The state gold set
 
 1. **Raw data comes from local models.**
-   - HostLab's observation lab (`../hostlab`, `bin/hostlab models e2e`, then `bin/hostlab observe all`)
+   - HostLab's observation lab (`../hostlab`, `bin/hostlab models qwen`, then `bin/hostlab observe all`)
      runs every harness on the **e2e** tier, `qwen3.8:27b` on the Mac's Ollama. The quick tier
      (granite) only checks Weft; it never makes Sense's data, and `teacher.mjs` and `turn_ends.mjs`
      skip what it made (the owner, 2026-11-12). A screen such as a
