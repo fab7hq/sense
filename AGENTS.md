@@ -8,16 +8,15 @@ before the run, never during it. What each label means is in
 
 ## The state gold set
 
-1. **Raw data comes from local models.**
-   - HostLab's observation lab (`../hostlab`, `bin/hostlab models qwen`, then `bin/hostlab observe all`)
-     runs every harness on the **e2e** tier, `qwen3.8:27b` on the Mac's Ollama. The quick tier
-     (granite) only checks Weft; it never makes Sense's data, and `teacher.mjs` and `turn_ends.mjs`
+1. **Raw data comes from HostLab's e2e tier.**
+   - HostLab's observation lab (`../hostlab`, `bin/hostlab models e2e`, then `bin/hostlab observe all`)
+     runs every harness on the tier Weft's lanes use. Data is made on **e2e**, Meta's models on
+     OpenRouter, so each run needs the owner's yes and a cap. The **local** tier only checks the lab; it never makes Sense's data, and `teacher.mjs` and `turn_ends.mjs`
      skip what it made (the owner, 2026-11-12). A screen such as a
      question dialog or a goal past its first turn appears only when the model acts as asked.
    - It covers every scenario, including each harness's own interrupt key.
   - The words each launch types are Sense's input, in `data/state/prompts.json`; HostLab reads them
     there, so a retrain sends the same words. New prompts are added, never edited in place.
-   - No cloud model makes data.
 2. **The rule labels each frame:** `sense/state/teacher.mjs`.
    - It labels from the hook and the screen's words.
    - **A label is what the pane shows.** Sense reads the pane, never the hooks: where the hooks say

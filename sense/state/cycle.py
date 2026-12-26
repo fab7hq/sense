@@ -32,8 +32,8 @@ PY = sys.executable
 @dataclass
 class Context:
     store: Path
-    hostlab: Path                      # the qualification lab, whose `runs/` its sample containers see as /runs
-    observed: Path                     # the observation lab's runs
+    hostlab: Path                      # HostLab, whose `sandbox/runs/weft` its sample containers see as /runs
+    observed: Path                     # HostLab's observation runs
     commit: str
     snap: Path | None = None
     staged: Path | None = None             # the reader's folder in the lab's runs, made fresh for each read
@@ -67,7 +67,7 @@ class Step:
 def _stage(ctx: Context) -> list[str]:
     """The Codex reader runs in a sample container, which sees only the lab's runs (as /runs): the texts and the
     answers so far go into a fresh owner-only folder there under a random name, and its answers come back."""
-    runs = ctx.hostlab / "runs"
+    runs = ctx.hostlab / "sandbox" / "runs" / "weft"
     runs.mkdir(parents=True, exist_ok=True)
     ctx.staged = Path(tempfile.mkdtemp(prefix="sense-read-", dir=runs))
     os.mkdir(ctx.staged / "readings", 0o700)
@@ -182,13 +182,13 @@ def shell(step: str, argv: list[str], cwd: Path) -> tuple[int, str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--from", dest="start", choices=[s.name for s in STEPS])
-    parser.add_argument("--hostlab", type=Path, default=SENSE.parent / "sandbox" / "hostlab")
+    parser.add_argument("--hostlab", type=Path, default=SENSE.parent / "hostlab")
     parser.add_argument("--snapshot", type=Path, default=None, help="With --from after snapshot: the snapshot the stopped cycle made")
     args = parser.parse_args()
     names = [s.name for s in STEPS]
     if args.start and names.index(args.start) > names.index("build") and not args.snapshot:
         parser.error(f"--from {args.start} needs --snapshot: the snapshot the stopped cycle made")
-    ctx = Context(store=store.STORE, hostlab=args.hostlab, observed=SENSE.parent / "hostlab" / "runs", commit=store.head_commit())
+    ctx = Context(store=store.STORE, hostlab=args.hostlab, observed=args.hostlab / "sandbox" / "runs" / "sense", commit=store.head_commit())
     if args.snapshot:
         ctx.snap = args.snapshot
     result = run_cycle(ctx, shell, args.start)
